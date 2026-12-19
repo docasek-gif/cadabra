@@ -1,4 +1,5 @@
 import { track } from '../log/breadcrumbs';
+import { APP_VERSION } from '../log/errorLog';
 import { downloadLog } from '../log/exportLog';
 import type { Unit } from '../state/settings';
 import { CloseIcon, DownloadIcon } from './Icons';
@@ -40,6 +41,30 @@ export function SettingsPanel({ unit, onUnit, onClose }: Props) {
         >
           <DownloadIcon /> Export error log
         </button>
+
+        <h3>About</h3>
+        <div class="about" data-testid="about">
+          <p>
+            <strong>Cadabra</strong> version {APP_VERSION}. Free and open source (MIT license). It
+            works without the internet and sends nothing anywhere.
+          </p>
+          <p>
+            This app uses <strong>Open CASCADE Technology</strong>, licensed under the GNU LGPL 2.1,
+            shipped unmodified as a separate file. Source code:{' '}
+            <a href="https://github.com/Open-Cascade-SAS/OCCT" target="_blank" rel="noopener">
+              Open CASCADE (OCCT)
+            </a>
+            ; the build used here:{' '}
+            <a href="https://github.com/sgenoud/replicad" target="_blank" rel="noopener">
+              replicad-opencascadejs
+            </a>
+            .
+          </p>
+          <p>
+            Also made with: replicad (MIT), Three.js (MIT), Preact (MIT) and the Fredoka font (SIL
+            Open Font License 1.1).
+          </p>
+        </div>
       </div>
     </div>
   );

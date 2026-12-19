@@ -3,12 +3,7 @@
 // draw a hole, which has been cut away and has no surface) the view builds a plain
 // Three.js shape for every feature from its own size and position. They are cheap
 // (a few hundred triangles each) and are rebuilt on every change.
-import {
-  BoxGeometry,
-  CylinderGeometry,
-  SphereGeometry,
-  type BufferGeometry,
-} from 'three';
+import { BoxGeometry, CylinderGeometry, SphereGeometry, type BufferGeometry } from 'three';
 import type { Feature } from '../model/featureTree';
 
 const SEGMENTS = 48;

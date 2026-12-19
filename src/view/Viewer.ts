@@ -29,8 +29,9 @@ import {
   WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { BuiltModel } from '../engine/core';
+import type { Bounds, BuiltModel } from '../engine/core';
 import type { FeatureTree, Vec3 } from '../model/featureTree';
+import { featureBounds } from '../model/geometry';
 import type { Unit } from '../state/settings';
 import { vertexColors } from './colorize';
 import type { Ray } from './dragMath';
@@ -86,6 +87,7 @@ export class Viewer {
   private unit: Unit;
   private model: BuiltModel | null = null;
   private colorTree: FeatureTree | null = null;
+  private shapeBounds: Bounds | null = null;
   private hasFitted = false;
   private frame = 0;
   private enableAgain: () => void = () => undefined;
@@ -181,7 +183,7 @@ export class Viewer {
 
   /** Point the camera at the whole model from a friendly three-quarter angle. */
   fitToModel() {
-    const b = this.model?.bounds;
+    const b = this.allBounds();
     if (!b) {
       this.camera.position.set(150, -180, 140);
       this.camera.near = 1;
@@ -211,6 +213,37 @@ export class Viewer {
     this.controls.target.copy(center);
     this.controls.update();
     this.requestRender();
+  }
+
+  /** The model plus every shape (holes and shapes off to the side are not in the model). */
+  private allBounds(): Bounds | null {
+    const m = this.model?.bounds ?? null;
+    const s = this.shapeBounds;
+    if (!m) return s;
+    if (!s) return m;
+    return {
+      min: [
+        Math.min(m.min[0], s.min[0]),
+        Math.min(m.min[1], s.min[1]),
+        Math.min(m.min[2], s.min[2]),
+      ],
+      max: [
+        Math.max(m.max[0], s.max[0]),
+        Math.max(m.max[1], s.max[1]),
+        Math.max(m.max[2], s.max[2]),
+      ],
+    };
+  }
+
+  /** If this point is off screen (or near the edge), bring the whole build into view. */
+  ensureVisible(p: Vec3) {
+    const s = this.project(p);
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    const m = 0.08;
+    if (s.behind || s.x < w * m || s.x > w * (1 - m) || s.y < h * m || s.y > h * (1 - m)) {
+      this.fitToModel();
+    }
   }
 
   /** Zoom in (factor < 1) or out (factor > 1) toward the middle of the view. */
@@ -280,7 +313,23 @@ export class Viewer {
    */
   setShapes(tree: FeatureTree | null, selectedId: string | null) {
     this.disposeShapes();
+    this.shapeBounds = null;
     if (!tree) return;
+    if (tree.features.length > 0) {
+      const all = tree.features.map(featureBounds);
+      this.shapeBounds = {
+        min: [
+          Math.min(...all.map((b) => b.min.x)),
+          Math.min(...all.map((b) => b.min.y)),
+          Math.min(...all.map((b) => b.min.z)),
+        ],
+        max: [
+          Math.max(...all.map((b) => b.max.x)),
+          Math.max(...all.map((b) => b.max.y)),
+          Math.max(...all.map((b) => b.max.z)),
+        ],
+      };
+    }
     const group = new Group();
     for (const f of tree.features) {
       const geo = proxyGeometry(f);
@@ -316,6 +365,10 @@ export class Viewer {
             transparent: true,
             opacity: 0.14,
             depthWrite: false,
+            // Pulled forward a hair so it doesn't flicker against the shape's own surface.
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
           }),
         );
         glow.renderOrder = 2;

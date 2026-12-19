@@ -1,6 +1,7 @@
 // The 3D view plus the messages a child sees while the engine starts or fails.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { EngineSnapshot } from '../engine/client';
+import type { FeatureTree } from '../model/featureTree';
 import type { Unit } from '../state/settings';
 import { Viewer } from './Viewer';
 
@@ -10,9 +11,12 @@ interface Props {
   onRetry: () => void;
   /** Gives the parent the viewer (the ?dev page uses it for tests). */
   onViewer?: (v: Viewer | null) => void;
+  /** The workspace passes the current tree: shapes get their own colors, picking and outlines. */
+  tree?: FeatureTree;
+  selectedId?: string | null;
 }
 
-export function ModelView({ snapshot, unit, onRetry, onViewer }: Props) {
+export function ModelView({ snapshot, unit, onRetry, onViewer, tree, selectedId }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer | null>(null);
   const [no3d, setNo3d] = useState(false);
@@ -35,7 +39,10 @@ export function ModelView({ snapshot, unit, onRetry, onViewer }: Props) {
   }, []);
 
   useEffect(() => viewer.current?.setUnit(unit), [unit]);
-  useEffect(() => viewer.current?.setModel(snapshot.model), [snapshot.model]);
+  // Colors follow the tree that made the model (not a newer one still being built).
+  const colorTree = tree ? snapshot.goodTree : null;
+  useEffect(() => viewer.current?.setModel(snapshot.model, colorTree), [snapshot.model, colorTree]);
+  useEffect(() => viewer.current?.setShapes(tree ?? null, selectedId ?? null), [tree, selectedId]);
 
   const { status, errors } = snapshot;
   const firstError = errors[0];

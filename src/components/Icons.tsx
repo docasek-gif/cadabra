@@ -61,3 +61,123 @@ export function DownloadIcon() {
     </svg>
   );
 }
+
+interface IconProps {
+  size?: number;
+}
+
+function Stroke({ size = 28, children }: IconProps & { children: preact.ComponentChildren }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2.4"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      {children}
+    </svg>
+  );
+}
+
+export const HomeIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" />
+  </Stroke>
+);
+export const UndoIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />
+  </Stroke>
+);
+export const RedoIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3" />
+  </Stroke>
+);
+export const PrintIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v5a1 1 0 0 1-1 1h-2M7 14h10v6H7z" />
+  </Stroke>
+);
+export const PlusIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M12 5v14M5 12h14" />
+  </Stroke>
+);
+export const MinusIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M5 12h14" />
+  </Stroke>
+);
+export const FolderIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+  </Stroke>
+);
+export const LockIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <rect x="5" y="11" width="14" height="9" rx="2" />
+    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+  </Stroke>
+);
+export const ResetViewIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" />
+  </Stroke>
+);
+export const CopyIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15V6a2 2 0 0 1 2-2h8" />
+  </Stroke>
+);
+export const TrashIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+  </Stroke>
+);
+
+/** The little colored shape pictures for the tray, the shape chips and build tiles. */
+export function ShapePicture({
+  kind,
+  color,
+  size = 48,
+}: {
+  kind: 'box' | 'cylinder' | 'sphere' | 'cone';
+  color: string;
+  size?: number;
+}) {
+  return (
+    <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true">
+      {kind === 'box' && (
+        <>
+          <polygon points="24,6 41,15 24,24 7,15" fill={color} opacity="0.75" />
+          <polygon points="7,15 24,24 24,43 7,34" fill={color} />
+          <polygon points="41,15 24,24 24,43 41,34" fill={color} opacity="0.88" />
+        </>
+      )}
+      {kind === 'cylinder' && (
+        <>
+          <path d="M10 12v22c0 4 6 7 14 7s14-3 14-7V12z" fill={color} />
+          <ellipse cx="24" cy="12" rx="14" ry="6" fill={color} opacity="0.6" />
+        </>
+      )}
+      {kind === 'sphere' && (
+        <>
+          <circle cx="24" cy="25" r="17" fill={color} />
+          <circle cx="18" cy="18" r="5" fill="#fff" opacity="0.4" />
+        </>
+      )}
+      {kind === 'cone' && (
+        <>
+          <path d="M24 5L40 36c0 4-7 7-16 7S8 40 8 36z" fill={color} />
+        </>
+      )}
+    </svg>
+  );
+}
