@@ -5,15 +5,13 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 ## Current milestone
 
-**Milestones 1 and 2: complete** (M2 pushed, CI green, tagged `m2-done`).
-**Milestone 3 (Saving and undo): in progress** on branch `milestone-3-saving` (not pushed).
+**Milestones 1, 2 and 3: complete** (tags `m2-done`, `m3-done`; M3 merged to `main` locally, NOT pushed).
+**Milestone 4 (Kid workspace): next**, on branch `milestone-4-kid-workspace`.
 The owner is away and asked Claude to work through the milestones alone, one branch per
 milestone, merging to `main` and tagging `mN-done` only when unit + Playwright tests and the
-build pass. **Do not push until the owner says so.**
-
-M3 status: data layer done and unit-tested (`src/project/`). Next: wire it into the `?dev`
-page (undo/redo buttons, builds list, export/open file, save status), Playwright tests, then
-gate, merge, tag.
+build pass. **Do not push until the owner says so.** Rules for working alone: if something
+still fails after two honest fix attempts, stop and write it under "Blocked"; record choices
+under "Decisions made while owner was away"; stay inside `C:\CADabra` (no worktrees outside it).
 
 ## Rules
 
@@ -59,6 +57,7 @@ gate, merge, tag.
 - Every change: undo history → crash journal (localStorage `cadabra.journal.v1`, synchronous, before the tap returns) → IndexedDB save (newest wins, failed saves retried every 3 s, first failure logged). Each change bumps `rev`; on open, the journal copy wins if its `rev` is higher (app closed mid-save).
 - Damaged data: a project whose newest tree is unusable falls back to its newest good undo step; shapes with bad sizes are kept (engine explains); unknown kinds/structure = unusable.
 - Session (`cadabra.session.v1`): the open build is reopened at launch; if opening it crashed twice in a row (`failedOpens` never cleared by `noteSettled()`), the app goes home instead and logs it.
+- Screens use `launch.ts`: `reopenLastBuild()` at startup, `openBuild()`, `startNewBuild()`, `startImportedBuild()`, `closeBuild()`; call `noteSettled()` once the build has shown (the `?dev` page does it when the engine has a result).
 - Project files: `.cadabra` (JSON with `app: 'Cadabra'`, `format: 1`, history included, device id left out). Opening a file always makes a new build. Max 10 MB. File picker has no `accept` filter (iPad greys out unknown extensions); bad files get a child-safe message.
 
 ## Decisions made while owner was away
@@ -68,6 +67,22 @@ gate, merge, tag.
 - M3: project files use the `.cadabra` extension and the file picker accepts any file, because iPadOS disables files with extensions it doesn't know when a filter is set.
 - M3: the app asks the browser to keep its data (`navigator.storage.persist()`) after the first save; it's local-only and reduces the risk of iPadOS clearing projects.
 - M3: projects live in their own IndexedDB database, separate from the error log, so a fault in one cannot affect the other.
+- M3: the Playwright test "engine download fails" now runs with service workers blocked. It failed 2 times in about 30 full runs: under load the service worker had already saved the engine and answered the download, so the blocked download the test needs never happened (the real app can't get stuck this way). It now also checks that the download really failed. Verified 20/20 alone and in repeated full runs.
+
+## Measurements per milestone
+
+First download = everything the service worker precaches (gzip). Engine numbers from the `?dev` page (Chrome, this PC) and Node.
+
+| Milestone | First download | Home screen JS      | Build-screen JS        | Engine start | Pencil cup build               | Kernel memory |
+| --------- | -------------- | ------------------- | ---------------------- | ------------ | ------------------------------ | ------------- |
+| M2        | 7.3 MB         | 23.0 kB (9.4 kB gz) | 570.5 kB (141.9 kB gz) | ~0.8 s       | ~140 ms cold, 15–26 ms warm    | 100 MB, flat  |
+| M3        | 7.28 MB        | 23.0 kB (9.4 kB gz) | 583.7 kB (146.4 kB gz) | 0.79 s       | 128–197 ms cold, 14–24 ms warm | 100 MB, flat  |
+
+M3 extra: a pencil cup with a full 100-step undo history is a 31 KB journal, 0.14 ms to write out.
+
+## Screenshots
+
+`npm run screens` (Playwright project `screens`, iPad landscape 1194×834) writes `docs/screenshots/`. It is excluded from `npm run test:e2e`, so normal runs never rewrite images. M3: `m3-home.png`, `m3-dev-saving.png` (no mockup for these temporary screens).
 
 ## Blocked
 
@@ -80,10 +95,11 @@ gate, merge, tag.
 - `npm run preview`: serve `dist/` at http://localhost:4173 (test install/offline here)
 - `npm run lint` / `npm run typecheck` / `npm run format`
 - `npm test`: Vitest unit tests
-- `npm run test:e2e`: Playwright (builds and serves first). One-time: `npx playwright install chromium webkit`
+- `npm run test:e2e`: Playwright in Chromium + WebKit (builds and serves first). One-time: `npx playwright install chromium webkit`. If an old `vite preview` is still running on port 4173, Playwright reuses it and tests the OLD build: stop it first.
+- `npm run screens`: screenshots into `docs/screenshots/`
 - `npm run icons`: regenerate PNG icons from `public/icons/icon.svg`
 - Deploy: push to `main`. One-time: GitHub repo Settings > Pages > Source: GitHub Actions.
 
 ## Layout
 
-`src/App.tsx` home screen; `src/components/` UI; `src/state/settings.ts`; `src/log/` error log, breadcrumbs, export; `src/model/` feature tree, units, validation, samples; `src/engine/` kernel core, worker, client; `src/view/` Three.js view; `src/dev/` temporary `?dev` page; `tests/unit` (engine tests use `// @vitest-environment node`), `tests/e2e`.
+`src/App.tsx` home screen; `src/components/` UI; `src/state/settings.ts`; `src/log/` error log, breadcrumbs, export; `src/model/` feature tree, units, validation, samples; `src/engine/` kernel core, worker, client; `src/project/` saving, undo, files; `src/view/` Three.js view; `src/dev/` temporary `?dev` page; `tests/unit` (engine tests use `// @vitest-environment node`), `tests/e2e`.

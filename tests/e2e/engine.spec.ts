@@ -79,17 +79,29 @@ test('the engine still builds offline after the first load', async ({ page, cont
   await expect.poll(() => modelPixels(page)).toBeGreaterThan(5000);
 });
 
-test('engine download fails: "Something went wrong", then Try again works', async ({ page }) => {
-  await page.route('**/*.wasm', (r) => r.abort());
-  await page.goto('./?dev');
-  await page.getByRole('button', { name: 'Pencil cup' }).click();
-  await expect(page.getByText('Something went wrong')).toBeVisible({ timeout: 30_000 });
+test.describe('engine download fails', () => {
+  // Without a service worker, as on a first visit. Otherwise, on a slow or busy
+  // machine the service worker can finish saving the engine and answer the
+  // download itself, so the blocked download this test needs never happens.
+  test.use({ serviceWorkers: 'block' });
 
-  await page.unroute('**/*.wasm');
-  await page.getByRole('button', { name: 'Try again' }).click();
-  // The pencil cup asked for before the failure builds once the engine is up.
-  await expect(volume(page)).toHaveAttribute('data-mm3', /\d/, { timeout: 90_000 });
-  await expectVolume(page, pencilCupVolume());
+  test('"Something went wrong", then Try again works', async ({ page }) => {
+    let failedDownloads = 0;
+    page.on('requestfailed', (r) => {
+      if (r.url().endsWith('.wasm')) failedDownloads++;
+    });
+    await page.route('**/*.wasm', (r) => r.abort());
+    await page.goto('./?dev');
+    await page.getByRole('button', { name: 'Pencil cup' }).click();
+    await expect(page.getByText('Something went wrong')).toBeVisible({ timeout: 30_000 });
+    expect(failedDownloads).toBeGreaterThan(0);
+
+    await page.unroute('**/*.wasm');
+    await page.getByRole('button', { name: 'Try again' }).click();
+    // The pencil cup asked for before the failure builds once the engine is up.
+    await expect(volume(page)).toHaveAttribute('data-mm3', /\d/, { timeout: 90_000 });
+    await expectVolume(page, pencilCupVolume());
+  });
 });
 
 test('the engine is downloaded only once per page visit', async ({ page }) => {

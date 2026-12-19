@@ -13,7 +13,14 @@ export default defineConfig({
     timeout: 120_000,
   },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, testIgnore: /screens\.spec/ },
+    { name: 'webkit', use: { ...devices['Desktop Safari'] }, testIgnore: /screens\.spec/ },
+    // Screenshots for docs/screenshots, at iPad landscape size like the mockups.
+    // Only run on demand: npm run screens
+    {
+      name: 'screens',
+      testMatch: /screens\.spec/,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1194, height: 834 } },
+    },
   ],
 });
