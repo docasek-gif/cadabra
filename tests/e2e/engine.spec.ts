@@ -31,9 +31,7 @@ test('?dev builds the pencil cup and draws it', async ({ page }) => {
   await expect.poll(() => modelPixels(page)).toBeGreaterThan(5000);
 });
 
-test('a broken shape shows a friendly message and keeps the last good model', async ({
-  page,
-}) => {
+test('a broken shape shows a friendly message and keeps the last good model', async ({ page }) => {
   await page.goto('./?dev');
   await buildPencilCup(page);
   const before = await modelPixels(page);
@@ -79,6 +77,29 @@ test('the engine still builds offline after the first load', async ({ page, cont
   await buildPencilCup(page);
   await expectVolume(page, pencilCupVolume());
   await expect.poll(() => modelPixels(page)).toBeGreaterThan(5000);
+});
+
+test('engine download fails: "Something went wrong", then Try again works', async ({ page }) => {
+  await page.route('**/*.wasm', (r) => r.abort());
+  await page.goto('./?dev');
+  await page.getByRole('button', { name: 'Pencil cup' }).click();
+  await expect(page.getByText('Something went wrong')).toBeVisible({ timeout: 30_000 });
+
+  await page.unroute('**/*.wasm');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  // The pencil cup asked for before the failure builds once the engine is up.
+  await expect(volume(page)).toHaveAttribute('data-mm3', /\d/, { timeout: 90_000 });
+  await expectVolume(page, pencilCupVolume());
+});
+
+test('the engine is downloaded only once per page visit', async ({ page }) => {
+  const byPage: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('.wasm')) byPage.push(r.url());
+  });
+  await page.goto('./?dev');
+  await buildPencilCup(page);
+  expect(byPage).toHaveLength(1);
 });
 
 test('the home screen does not load the engine or the 3D view', async ({ page }) => {
