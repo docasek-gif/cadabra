@@ -13,6 +13,17 @@ build pass. **Do not push until the owner says so.** Rules for working alone: if
 still fails after two honest fix attempts, stop and write it under "Blocked"; record choices
 under "Decisions made while owner was away"; stay inside `C:\CADabra` (no worktrees outside it).
 
+**Working method from Milestone 4 on (owner's instruction, to save usage):** the main session only
+coordinates and checks; subagents write the milestone code, with the model set explicitly:
+M4, M5, M7, M12 → `sonnet`; M6 → `sonnet` (told to take extra care and test hard); M8, M10, M11 →
+`opus`; M9 → `opus` writes a short plan, then `sonnet` implements; fixing a blocked or repeatedly
+failing test → `opus`. The coordinator gives a full brief (SPEC goals, mockups, CLAUDE.md, all
+rules), then re-runs the whole gate itself (lint, typecheck, unit, Playwright Chromium + WebKit,
+build) and compares screenshots with the mockups before merging and tagging. A failed gate goes
+back to the same kind of subagent once more; after two failed attempts → "Blocked". If a
+subagent's model can't be set, stop and write that under "Blocked" (never do the work in the
+main session instead).
+
 ## Rules
 
 - No analytics, accounts, ads, or runtime network calls. Everything works in airplane mode after the first load. Errors go to a local log only.
