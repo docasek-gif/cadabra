@@ -5,7 +5,15 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 ## Current milestone
 
-**Milestone 1 (Setup): complete. Milestone 2 (Engine core): complete**, on branch `milestone-2-engine` (not merged, not pushed). Milestone 3 (saving and undo) has NOT started: it needs the owner's go-ahead.
+**Milestones 1 and 2: complete** (M2 pushed, CI green, tagged `m2-done`).
+**Milestone 3 (Saving and undo): in progress** on branch `milestone-3-saving` (not pushed).
+The owner is away and asked Claude to work through the milestones alone, one branch per
+milestone, merging to `main` and tagging `mN-done` only when unit + Playwright tests and the
+build pass. **Do not push until the owner says so.**
+
+M3 status: data layer done and unit-tested (`src/project/`). Next: wire it into the `?dev`
+page (undo/redo buttons, builds list, export/open file, save status), Playwright tests, then
+gate, merge, tag.
 
 ## Rules
 
@@ -44,6 +52,26 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 - 3D view (`src/view/Viewer.ts`): Z-up, OrbitControls (mouse + touch), grid 1 in / 10 mm, ground patch at the model's bottom, renders on demand only.
 - `?dev` page (`src/dev/DevPage.tsx`) is temporary; `window.__cadabraDev` exposes `countModelPixels()` and `snapshot()` for the Playwright tests.
 - Measured on this PC: engine 22.9 MB raw / 7.3 MB gzip; engine start ~0.8 s locally; pencil cup build ~140 ms cold, 15–26 ms warm; WASM memory 100 MB and flat (200-rebuild stress test checks it).
+
+### Saving and undo (Milestone 3)
+
+- `src/project/`: `history.ts` (pure undo/redo, max 100 steps, `mergeKey` joins a burst such as one drag into one step), `project.ts` (Project record + `readProject()` which checks and repairs anything read back), `projectDb.ts` (IndexedDB `cadabra-projects`: `projects` + `summaries` stores written in one transaction), `journal.ts`, `session.ts`, `editor.ts` (`ProjectEditor`: the open build), `fileIO.ts`, `launch.ts`.
+- Every change: undo history → crash journal (localStorage `cadabra.journal.v1`, synchronous, before the tap returns) → IndexedDB save (newest wins, failed saves retried every 3 s, first failure logged). Each change bumps `rev`; on open, the journal copy wins if its `rev` is higher (app closed mid-save).
+- Damaged data: a project whose newest tree is unusable falls back to its newest good undo step; shapes with bad sizes are kept (engine explains); unknown kinds/structure = unusable.
+- Session (`cadabra.session.v1`): the open build is reopened at launch; if opening it crashed twice in a row (`failedOpens` never cleared by `noteSettled()`), the app goes home instead and logs it.
+- Project files: `.cadabra` (JSON with `app: 'Cadabra'`, `format: 1`, history included, device id left out). Opening a file always makes a new build. Max 10 MB. File picker has no `accept` filter (iPad greys out unknown extensions); bad files get a child-safe message.
+
+## Decisions made while owner was away
+
+- M3: crash journal in localStorage on top of IndexedDB, because IndexedDB saves finish after the tap and an iPad can kill the app in between.
+- M3: undo history limited to 100 steps, to keep each autosave small and fast.
+- M3: project files use the `.cadabra` extension and the file picker accepts any file, because iPadOS disables files with extensions it doesn't know when a filter is set.
+- M3: the app asks the browser to keep its data (`navigator.storage.persist()`) after the first save; it's local-only and reduces the risk of iPadOS clearing projects.
+- M3: projects live in their own IndexedDB database, separate from the error log, so a fault in one cannot affect the other.
+
+## Blocked
+
+(nothing)
 
 ## Commands
 
