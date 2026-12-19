@@ -1,0 +1,241 @@
+// The engine: turns a feature tree into a solid with the OpenCascade CAD kernel,
+// then into triangles the screen can draw. No screen, no worker in here, so the
+// same code runs in the background worker and in the Node tests.
+//
+// Rule (kid-friendly, like Tinkercad): all solids are joined, then every hole
+// cuts all of them, in whatever order they were added.
+//
+// buildTree() never throws. Any problem becomes a FeatureError naming the shape.
+import {
+  draw,
+  getOC,
+  makeBaseBox,
+  makeCylinder,
+  makeSphere,
+  measureVolume,
+  type Shape3D,
+} from 'replicad';
+import type { Feature, FeatureTree } from '../model/featureTree';
+import { MESSAGES, validateTree, type FeatureError } from '../model/validate';
+
+export interface MeshData {
+  vertices: Float32Array; // x, y, z for each point (mm)
+  normals: Float32Array; // which way each point faces, for shading
+  triangles: Uint32Array; // three point numbers per triangle
+  edges: Float32Array; // pairs of points: the outline drawn on top
+}
+
+export interface Bounds {
+  min: [number, number, number];
+  max: [number, number, number];
+}
+
+export interface BuiltModel {
+  mesh: MeshData;
+  volume: number; // mm³
+  bounds: Bounds | null; // null when there is nothing to show
+  buildMs: number;
+}
+
+export type BuildResult = { ok: true; model: BuiltModel } | { ok: false; errors: FeatureError[] };
+
+// Fine enough to look smooth and be well under a 3D printer's precision,
+// coarse enough to stay quick on a tablet.
+const MESH_OPTIONS = { tolerance: 0.05, angularTolerance: 0.2 };
+
+/** Turn whatever the kernel threw into readable text for the error log. */
+export function describeKernelError(e: unknown): string {
+  try {
+    if (typeof WebAssembly !== 'undefined' && e instanceof WebAssembly.Exception) {
+      const oc = getOC() as unknown as {
+        getExceptionMessage?: (ex: unknown) => [string, string];
+      };
+      const msg = oc.getExceptionMessage?.(e);
+      if (msg) return msg.filter(Boolean).join(': ');
+    }
+  } catch {
+    // Fall through to the plain description.
+  }
+  if (e instanceof Error) return e.message;
+  return String(e);
+}
+
+/** How much memory the kernel is using, in bytes. It grows but never shrinks. */
+export function heapBytes(): number {
+  try {
+    const oc = getOC() as unknown as { wasmMemory?: WebAssembly.Memory };
+    return oc.wasmMemory?.buffer.byteLength ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+function kernelError(f: Feature, e: unknown): FeatureError {
+  return {
+    featureId: f.id,
+    code: 'kernel-failed',
+    message: MESSAGES['kernel-failed'],
+    detail: describeKernelError(e),
+  };
+}
+
+function makeCone(f: Extract<Feature, { kind: 'cone' }>): Shape3D {
+  // Spin the side profile (a trapezoid, or a triangle for a pointed cone)
+  // around the up axis. This trimmed kernel build has no ready-made cone.
+  const r1 = f.bottomDiameter / 2;
+  const r2 = f.topDiameter / 2;
+  let pen = draw([0, 0]);
+  if (r1 > 0) pen = pen.lineTo([r1, 0]);
+  pen = pen.lineTo([r2, f.height]);
+  if (r2 > 0) pen = pen.lineTo([0, f.height]);
+  return pen.close().sketchOnPlane('XZ').revolve([0, 0, 1]) as Shape3D;
+}
+
+/** One feature as a kernel shape, already moved into place. */
+function makeShape(f: Feature): Shape3D {
+  const { x, y, z } = f.position;
+  switch (f.kind) {
+    case 'box':
+      // makeBaseBox is centered on x/y with its bottom at z = 0, like our positions.
+      return makeBaseBox(f.size.x, f.size.y, f.size.z).translate(x, y, z);
+    case 'cylinder':
+      return makeCylinder(f.diameter / 2, f.height, [x, y, z]);
+    case 'sphere':
+      return makeSphere(f.diameter / 2).translate(x, y, z + f.diameter / 2);
+    case 'cone':
+      return makeCone(f).translate(x, y, z);
+  }
+}
+
+/** Build one feature. A shape with no volume counts as a failure. */
+function buildFeature(f: Feature): Shape3D | FeatureError {
+  let shape: Shape3D | undefined;
+  try {
+    shape = makeShape(f);
+    if (!(measureVolume(shape) > 0)) throw new Error('shape has no volume');
+    return shape;
+  } catch (e) {
+    shape?.delete();
+    return kernelError(f, e);
+  }
+}
+
+/** Join (or cut) shapes one at a time, so a failure can be pinned on one feature. */
+function combine(
+  start: Shape3D,
+  items: { feature: Feature; shape: Shape3D }[],
+  op: 'fuse' | 'cut',
+): Shape3D | FeatureError {
+  let acc = start;
+  for (const { feature, shape } of items) {
+    try {
+      const next = op === 'fuse' ? acc.fuse(shape) : acc.cut(shape);
+      acc.delete();
+      acc = next;
+    } catch (e) {
+      acc.delete();
+      return kernelError(feature, e);
+    }
+  }
+  return acc;
+}
+
+function isEmpty(shape: Shape3D): boolean {
+  return shape.faces.length === 0;
+}
+
+function toModel(shape: Shape3D | null, started: number): BuiltModel {
+  if (!shape || isEmpty(shape)) {
+    return {
+      mesh: {
+        vertices: new Float32Array(),
+        normals: new Float32Array(),
+        triangles: new Uint32Array(),
+        edges: new Float32Array(),
+      },
+      volume: 0,
+      bounds: null,
+      buildMs: performance.now() - started,
+    };
+  }
+  const m = shape.mesh(MESH_OPTIONS);
+  const e = shape.meshEdges(MESH_OPTIONS);
+  const box = shape.boundingBox;
+  const [min, max] = box.bounds;
+  box.delete();
+  return {
+    mesh: {
+      vertices: Float32Array.from(m.vertices),
+      normals: Float32Array.from(m.normals),
+      triangles: Uint32Array.from(m.triangles),
+      edges: Float32Array.from(e.lines),
+    },
+    volume: measureVolume(shape),
+    bounds: { min, max },
+    buildMs: performance.now() - started,
+  };
+}
+
+function isError(v: unknown): v is FeatureError {
+  return typeof v === 'object' && v !== null && 'code' in v && 'featureId' in v;
+}
+
+/** Feature tree in, model or a list of problems out. Never throws. */
+export function buildTree(tree: FeatureTree): BuildResult {
+  const started = performance.now();
+  const invalid = validateTree(tree);
+  if (invalid.length > 0) return { ok: false, errors: invalid };
+
+  const solids: { feature: Feature; shape: Shape3D }[] = [];
+  const holes: { feature: Feature; shape: Shape3D }[] = [];
+  const errors: FeatureError[] = [];
+  const freeAll = () => [...solids, ...holes].forEach((s) => s.shape.delete());
+
+  try {
+    for (const feature of tree.features) {
+      const shape = buildFeature(feature);
+      if (isError(shape)) errors.push(shape);
+      else (feature.mode === 'hole' ? holes : solids).push({ feature, shape });
+    }
+    if (errors.length > 0) {
+      freeAll();
+      return { ok: false, errors };
+    }
+
+    const [first, ...rest] = solids;
+    if (!first) {
+      freeAll();
+      return { ok: true, model: toModel(null, started) };
+    }
+
+    // `combine` frees each step's in-between result; the pieces are freed here.
+    const joined = combine(first.shape.clone(), rest, 'fuse');
+    if (isError(joined)) {
+      freeAll();
+      return { ok: false, errors: [joined] };
+    }
+    const result = combine(joined, holes, 'cut');
+    freeAll();
+    if (isError(result)) return { ok: false, errors: [result] };
+
+    try {
+      return { ok: true, model: toModel(result, started) };
+    } finally {
+      result.delete();
+    }
+  } catch (e) {
+    // Something unexpected: still never crash, and keep the details for the log.
+    freeAll();
+    return {
+      ok: false,
+      errors: [
+        {
+          featureId: '',
+          code: 'kernel-failed',
+          message: MESSAGES['kernel-failed'],
+          detail: describeKernelError(e),
+        },
+      ],
+    };
+  }
+}

@@ -1,0 +1,27 @@
+// "The last version that built successfully is always kept; a failed rebuild
+// never replaces it." (SPEC, Reliability.) This is that rule, as plain code.
+import type { FeatureTree } from '../model/featureTree';
+import type { FeatureError } from '../model/validate';
+import type { BuildResult, BuiltModel } from './core';
+
+export interface EngineState {
+  /** What the screen shows: always the last model that built, or nothing yet. */
+  model: BuiltModel | null;
+  /** The tree that made `model`. */
+  goodTree: FeatureTree | null;
+  /** Problems with the newest tree. Empty when it built. */
+  errors: FeatureError[];
+}
+
+export function initialState(): EngineState {
+  return { model: null, goodTree: null, errors: [] };
+}
+
+export function applyResult(
+  state: EngineState,
+  tree: FeatureTree,
+  result: BuildResult,
+): EngineState {
+  if (result.ok) return { model: result.model, goodTree: tree, errors: [] };
+  return { ...state, errors: result.errors };
+}

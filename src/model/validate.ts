@@ -14,7 +14,10 @@ export interface FeatureError {
   /** The feature that failed, or '' when the whole tree is the problem. */
   featureId: string;
   code: ErrorCode;
+  /** Short and plain, safe to show a child. */
   message: string;
+  /** Technical details for the error log and teen mode. Never shown to kids. */
+  detail?: string;
 }
 
 export const MESSAGES: Record<ErrorCode, string> = {
