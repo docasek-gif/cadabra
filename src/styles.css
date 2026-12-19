@@ -1,0 +1,209 @@
+@font-face {
+  font-family: 'Fredoka';
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url('/fonts/Fredoka-Bold.woff2') format('woff2');
+}
+
+:root {
+  --bg: #eef6ff;
+  --card: #ffffff;
+  --ink: #152b4d;
+  --primary: #1f5fcc;
+  --primary-ink: #ffffff;
+  --shadow: #d3e3f8;
+  --radius: 24px;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  color: var(--ink);
+}
+
+/* Teen mode: calmer, closer to real CAD */
+:root[data-mode='teen'] {
+  --bg: #e9ecf1;
+  --ink: #1d2733;
+  --primary: #3b4a5f;
+  --shadow: #cfd5de;
+  --radius: 10px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+h1,
+h2,
+h3 {
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-weight: 700;
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+  min-width: 48px;
+  min-height: 48px;
+  touch-action: manipulation;
+}
+
+button:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.home {
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.brand h1 {
+  font-size: clamp(2rem, 6vw, 3rem);
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mode-switch,
+.unit-switch {
+  display: inline-flex;
+  background: var(--card);
+  border-radius: 999px;
+  padding: 6px;
+  box-shadow: 0 3px 0 var(--shadow);
+}
+
+.mode-switch button,
+.unit-switch button {
+  border: 0;
+  background: transparent;
+  border-radius: 999px;
+  padding: 0 22px;
+  min-height: 52px;
+  font-size: 1.25rem;
+}
+
+.mode-switch button[aria-pressed='true'],
+.unit-switch button[aria-pressed='true'] {
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+
+.icon-btn {
+  border: 0;
+  background: var(--card);
+  border-radius: 16px;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 3px 0 var(--shadow);
+}
+
+.placeholder {
+  margin-top: 40px;
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: 0 5px 0 var(--shadow);
+  min-height: 240px;
+  display: grid;
+  place-items: center;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 1.75rem;
+  opacity: 0.8;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgb(21 43 77 / 0.45);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.panel {
+  position: relative;
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 28px;
+  width: min(460px, 100%);
+  display: grid;
+  gap: 14px;
+}
+
+.panel h2 {
+  font-size: 2rem;
+}
+
+.panel h3 {
+  font-size: 1.25rem;
+  margin-top: 8px;
+}
+
+.panel .close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  box-shadow: none;
+  background: var(--bg);
+}
+
+.unit-switch {
+  justify-self: start;
+  box-shadow: none;
+  background: var(--bg);
+}
+
+.hint {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.big-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 0;
+  background: var(--primary);
+  color: var(--primary-ink);
+  border-radius: 16px;
+  min-height: 56px;
+  font-size: 1.2rem;
+  padding: 0 20px;
+}
