@@ -6,7 +6,7 @@ Installs like an app and works fully offline. No accounts, no ads, no tracking, 
 - **Cadabra**: kid mode, ages 7-10
 - **Cadabra Teen**: preteens and young teens
 
-Status: Milestone 3 (saving and undo) complete. The CAD engine, autosave, undo and project files work, but there is no kid or teen workspace yet. See [docs/SPEC.md](docs/SPEC.md) for the plan.
+Status: the kid workspace (Milestone 4) and printing (Milestone 5) are built: build with shapes, then Print to check the model and save an STL or 3MF file for a slicer (flat on the bed, set up for the Bambu P1S). There is no teen workspace yet. See [docs/SPEC.md](docs/SPEC.md) for the plan.
 
 ### Engine test page
 

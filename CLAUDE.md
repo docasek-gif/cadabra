@@ -6,7 +6,7 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 ## Current milestone
 
 **Milestones 1–4: complete** (tags `m2-done`, `m3-done`, `m4-done`; merged to `main` locally, NOT pushed).
-**Next: Milestone 5 (Printing)** on branch `milestone-5-printing`, built by a `sonnet` subagent.
+**Milestone 5 (Printing): implemented on branch `milestone-5-printing`, awaiting the coordinator's verification** (merge to `main` + tag `m5-done` not done yet). The real print on the P1S is still for the owner.
 M4 gate re-run by the coordinator: lint, typecheck, prettier, 139 unit tests, build, and 5/5 full e2e runs (68/68) green.
 The owner is away and asked Claude to work through the milestones alone, one branch per
 milestone, merging to `main` and tagging `mN-done` only when unit + Playwright tests and the
@@ -87,6 +87,23 @@ main session instead).
 - Teen mode still shows this same kid workspace (the teen workspace is Milestone 8).
 - Test hook: `window.__cadabraWs` (engine snapshot, tree, selected id, shape/point screen positions, pick) for Playwright. The `?dev` page is unchanged and its tests still pass.
 
+### Printing (Milestone 5)
+
+- **Where:** `src/print/` is pure (no kernel, no screen): `zip.ts` (CRC-32 + store-only zip writer), `mesh.ts` (drop on bed, weld, face outwards), `formats.ts` (binary STL, 3MF, file names), `presets.ts`, `rules.ts` (the printability rules). Kernel side: `src/engine/printCore.ts` (`analyzeTree`, `exportTree`, `findThinWalls`); `core.ts` now exposes `buildShape()` (the joined-and-cut shape) and `buildTree` uses it. UI: `src/workspace/PrintSheet.tsx`, the badge and Print button in `Workspace.tsx`, a Printer section in Settings.
+- **Worker + client:** two new messages, `check` (measure for the check; returns the analysis and a coarse placed mesh for the preview) and `export` (returns the file bytes). `EngineClient.check()` / `exportFile()` return promises; jobs wait for the engine, run after any build, time out after 60 s, and **a crash or hang during a job only rejects that job and restarts the worker** (the model on screen stays; no "Something went wrong"). Kernel failures in a job are logged (kind `engine`).
+- **Flat on the bed:** `placeOnBed`: lowest point z = 0, bounding-box middle at the middle of the plate (x = bed.x/2, y = bed.y/2), whatever the kid lifted or sank. STL and 3MF both carry plate coordinates (no 3MF build transform), so a slicer that keeps file positions shows the model in the middle of the plate; slicers that re-center STLs do that themselves.
+- **Files:** STL = binary, 80-byte header (not starting with "solid"), mm. 3MF = zip (stored, no compression) with `[Content_Types].xml`, `_rels/.rels`, `3D/3dmodel.model` (`unit="millimeter"`, one object, one build item, title metadata). The mesh is **welded** (one point per corner) and every triangle faces outwards, so every edge is shared by exactly two triangles (tests check). Export mesh tolerance 0.02 mm / 0.1 rad (screen uses 0.05 / 0.2). File name = build name (letters, numbers, space, _ and - only, else "build"). Saved with the same download helper as project files (`downloadBlob` in `project/fileIO.ts`, works on iPad). Works offline (e2e test).
+- **Printer presets** (`presets.ts`; add one line to extend): Bambu P1S 256³ (default), X1 Carbon 256³, A1 256³, A1 mini 180³. Chosen in Settings > Printer, stored in settings (`printer` id; unknown or missing = P1S). The name shows in the Ready badge and on the print screen.
+- **Printability check** = the engine measures (`PrintAnalysis`), `checkPrintable(analysis, printer)` makes the issues. Thresholds, all in `rules.ts`:
+  - **Too big:** any of x/y/z of the real model is more than the build volume (+0.01 mm). Points at the longest solid shape.
+  - **Floating:** the fused model is split into its separate solids (OpenCascade); a piece whose lowest point is more than 0.05 mm above the model's lowest point would not touch the plate once dropped flat. Points at the solid shape that makes up most of that piece. Lifting the whole model is fine (it drops). Several separate pieces that all touch the plate give a gentler "separate pieces" warning. A ball touching a tube at a single point counts as floating (the kernel keeps them as two pieces).
+  - **Thin wall:** minimum wall 1 mm (two lines of a 0.4 mm nozzle plus a little); flagged below 0.95 mm because the mesh is only accurate to ~0.05 mm. Approximate: from up to 300 points spread over the surface, a ray goes straight into the material; if the first face it hits looks straight back (normals within ~14° of opposite) closer than the limit, that is a thin wall. Pointed cones, spheres and slopes never trigger it (their opposite faces are not parallel). A spot needs 2 or more hits, to ignore noise. Points at the solid containing the spot. The pencil cup (¼ in walls) and plain box/tube/ball/cone builds pass cleanly (tests). Known limit: a thin wall smaller than the sample spacing can be missed.
+  - **Empty:** "Nothing to print yet"; the save buttons are disabled.
+  - **Warnings never block saving** ("A grown-up can still print it."); the "Show me" eye button selects the shape involved and closes the sheet.
+- **Workspace:** the Print button opens the print sheet (plate preview from above, check results, Save STL / Save 3MF). The bottom-left badge is the mockup's "Ready to print · Fits Bambu P1S · flat on the bed", or an orange "Check before printing" with the first problem; tap it to open the print sheet. The check runs 0.5 s after the last change. No badge while checking or when the build is empty.
+- Test helpers that read STL/3MF back: `tests/helpers/printFiles.ts`.
+- **Not verified (needs the owner):** a real print on the P1S, and how Bambu Studio places and reads the files (it should read the 3MF as mm and keep the position; an STL gets centered by the slicer). My own readers in the tests only prove the files are well-formed and watertight.
+
 ## Decisions made while owner was away
 
 - M3: crash journal in localStorage on top of IndexedDB, because IndexedDB saves finish after the tap and an iPad can kill the app in between.
@@ -105,6 +122,14 @@ main session instead).
 - M4: the random e2e failures (a WebKit test stuck for 2 minutes, then failing; about 1 full run in 10) are a bug in Playwright's WebKit for Windows, not in Cadabra: now and then a page with the 3D view stops getting animation frames while everything else on it keeps working, and Playwright can't click without them. Traced with in-browser probes; it happened in different tests (Try again, Save as file, dragging, pencil cup). Fixed in the tests only: `tests/e2e/fixtures.ts` gives every WebKit page a tiny watchdog that repaints a 1px dot when a frame is over a second late, which restarts frames, and prints a `[webkit] animation frames stalled` line when it had to. All e2e specs import `test`/`expect` from `./fixtures`. No test was skipped or loosened. This corrects the M3 note above: the service-worker explanation for the "engine download fails" failures was a guess that was never proven (the M3 failures were in Chromium and could not be reproduced in about 70 full runs here; service workers stay blocked in that test because it is a fair "first visit" either way).
 - M4: the offline smoke test checked the Fredoka font a moment too early (it loads just after the text appears; seen failing once in Chromium); it now waits for the font to finish loading, then checks it came from the cache.
 - M4: the home screen JS doubled (23 kB → 47 kB raw) because the saving layer (database, journal, files) and the home/app code are now part of it; it still has no Three.js or engine. Accepted: gzip is only 18 kB.
+- M5: no zip library; a ~100-line store-only zip writer (3MF needs no compression, models are small), tested against known CRC-32 values and read back by an independent reader.
+- M5: the check runs in the worker as its own job instead of inside every build, so normal editing is not slowed; it runs 0.5 s after the last change.
+- M5: warnings never block saving (a grown-up can still print); only an empty build cannot be saved.
+- M5: STL and 3MF are written at plate coordinates (centered at bed/2), no 3MF build transform, so any slicer that keeps file positions shows the model in the middle of the plate.
+- M5: the thin-wall check is a ray test on the mesh (approximate, parallel faces only) rather than exact geometry, to avoid false alarms on cones and spheres; minimum wall 1 mm.
+- M5: three extra printers (X1 Carbon, A1, A1 mini) were added next to the P1S because their build volumes are well known; easy to remove or extend.
+- M5: the print preview is a flat top-down drawing (canvas) on the plate, not a second 3D view, to avoid a second WebGL context and extra weight.
+- M5: a ball touching a tube at one point is reported as floating, because the kernel treats it as two separate pieces.
 
 ## Measurements per milestone
 
@@ -115,6 +140,10 @@ First download = everything the service worker precaches (gzip). Engine numbers 
 | M2        | 7.3 MB         | 23.0 kB (9.4 kB gz)  | 570.5 kB (141.9 kB gz)             | ~0.8 s       | ~140 ms cold, 15–26 ms warm       | 100 MB, flat  |
 | M3        | 7.28 MB        | 23.0 kB (9.4 kB gz)  | 583.7 kB (146.4 kB gz)             | 0.79 s       | 128–197 ms cold, 14–24 ms warm    | 100 MB, flat  |
 | M4        | 7.24 MB        | 46.9 kB (18.0 kB gz) | 580 kB + 14 kB (144.7 + 5.1 kB gz) | 0.69 s       | 11 ms warm (cold not re-measured) | 100 MB, flat  |
+
+| M5 | 7.27 MB | 48.0 kB (18.4 kB gz) | 581.5 kB + 20.7 kB (145.3 + 7.5 kB gz) | 0.65 s | 92 ms cold | 100 MB, flat (also after 4 exports) |
+
+M5 notes: first download is in MiB (M4: 7.24); measured the same way, M4's build is 7.62 MB decimal and M5's is 7.62 MB. Export of the pencil cup, from the click to the browser's download event (Chromium on this PC, engine running): STL 51–73 ms, 3MF 51–82 ms.
 
 M3 extra: a pencil cup with a full 100-step undo history is a 31 KB journal, 0.14 ms to write out.
 
@@ -127,6 +156,12 @@ M4: `m4-home.png`, `m4-workspace-hole-selected.png`, `m4-workspace-nothing-selec
 - Workspace: no "Make it a hole" step card (lessons, M7) and no "Ready to print" badge (M5); Print is shown but disabled; Letters and Draw are shown locked (the mockup's Draw is dark and active); extra shape chips at the bottom-left; the mockup's side dot sits on the rim, ours is mid-height on the side and there is a third small dot at the bottom for lifting; the 6th/5th swatches (purple, pink) are extra; the hole is a blue translucent dashed ghost, not a dark inner floor; Undo shows greyed out when there is nothing to undo; zoom +/−/reset match; the floor grid is flat and square, not as faint as the mockup.
 - Coordinator's extra notes: the "Robot box" tile shows a ball icon (the tile icon comes from one of the build's shapes, not its name); the hole's light ghost reads less clearly than the mockup's dark inner floor (revisit when polishing).
 - Settings/About: no mockup.
+  M5: `m5-workspace-ready.png` (pencil cup with the Ready badge), `m5-workspace-warning.png` (floating ball: orange badge), `m5-print-good.png`, `m5-print-warning.png`, `m5-settings-printer.png` (1194×834). Differences from the mockup and earlier screens:
+
+- The "Ready to print · Fits Bambu P1S · flat on the bed" badge is bottom-left like the mockup (green card, check icon); the shape chips move up above it while a badge is shown. The warning version is orange and shows the first problem.
+- The Print button is the mockup's blue Print button, now enabled. There is no mockup for the print sheet, the Printer section in Settings or the warnings; they reuse the existing cards, colors, Fredoka headings and 48+ px buttons.
+- Print sheet: a flat top-down drawing of the plate (not 3D); the pencil cup shows as a ring with a darker floor.
+- Still as before: no "Make it a hole" step card (M7), Letters and Draw locked (M6).
 
 ## Blocked
 
@@ -147,4 +182,4 @@ M4: `m4-home.png`, `m4-workspace-hole-selected.png`, `m4-workspace-nothing-selec
 
 ## Layout
 
-`src/App.tsx` screen switch (splash/home/workspace); `src/home/` home screen; `src/workspace/` kid workspace (actions, tray, panel, handles); `src/components/` shared UI; `src/state/settings.ts`; `src/log/` error log, breadcrumbs, export; `src/model/` feature tree, units, validation, samples; `src/engine/` kernel core, worker, client; `src/project/` saving, undo, files; `src/view/` Three.js view (viewer, proxies, picking/dragging, colors); `src/dev/` temporary `?dev` page; `tests/unit` (engine tests use `// @vitest-environment node`), `tests/e2e`.
+`src/App.tsx` screen switch (splash/home/workspace); `src/home/` home screen; `src/workspace/` kid workspace (actions, tray, panel, handles); `src/components/` shared UI; `src/state/settings.ts`; `src/log/` error log, breadcrumbs, export; `src/model/` feature tree, units, validation, samples; `src/engine/` kernel core, worker, client; `src/project/` saving, undo, files; `src/print/` printing (zip, STL/3MF, presets, rules); `src/view/` Three.js view (viewer, proxies, picking/dragging, colors); `src/dev/` temporary `?dev` page; `tests/unit` (engine tests use `// @vitest-environment node`), `tests/e2e`.
