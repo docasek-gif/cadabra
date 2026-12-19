@@ -5,8 +5,8 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 ## Current milestone
 
-**Milestones 1, 2 and 3: complete** (tags `m2-done`, `m3-done`; M3 merged to `main` locally, NOT pushed).
-**Milestone 4 (Kid workspace): next**, on branch `milestone-4-kid-workspace`.
+**Milestones 1, 2 and 3: complete** (tags `m2-done`, `m3-done`; merged to `main` locally, NOT pushed).
+**Milestone 4 (Kid workspace): implemented on branch `milestone-4-kid-workspace`, awaiting the coordinator's verification** (merge to `main` + tag `m4-done` not done yet).
 The owner is away and asked Claude to work through the milestones alone, one branch per
 milestone, merging to `main` and tagging `mN-done` only when unit + Playwright tests and the
 build pass. **Do not push until the owner says so.** Rules for working alone: if something
@@ -71,6 +71,21 @@ main session instead).
 - Screens use `launch.ts`: `reopenLastBuild()` at startup, `openBuild()`, `startNewBuild()`, `startImportedBuild()`, `closeBuild()`; call `noteSettled()` once the build has shown (the `?dev` page does it when the engine has a result).
 - Project files: `.cadabra` (JSON with `app: 'Cadabra'`, `format: 1`, history included, device id left out). Opening a file always makes a new build. Max 10 MB. File picker has no `accept` filter (iPad greys out unknown extensions); bad files get a child-safe message.
 
+### Kid workspace (Milestone 4)
+
+- **Screens:** `src/App.tsx` decides: splash → `reopenLastBuild()` → Home (`src/home/Home.tsx`) or Workspace. The workspace (`src/workspace/Workspace.tsx`) is a lazy chunk with the engine and 3D view; Home never loads Three.js or the engine (an e2e test checks).
+- **Home:** Build! card (new build), Open card (file via `readProjectFile` + `startImportedBuild`; bad file → friendly message), "My builds" tiles (`listProjects()`, "Today"/"Yesterday"/"N days ago" in `home/dates.ts`), dashed "+ New". The Lessons row is Milestone 7: shown as one honest "Lessons are coming soon!" card.
+- **Workspace layout:** home button + build name (editable) + Undo/Redo + Print (shown, disabled: Milestone 5); left tray Box/Tube/Ball/Cone (Letters and Draw shown locked: Milestone 6); center 3D view with zoom +/−, reset view, and shape "chips" (tap a chip to select a shape: the reliable way to reach a hole hidden inside a solid); right properties panel (name, Solid/Hole, +/− rows, colors, Copy, Remove). A small "Not saved yet… trying again" note shows only if saving fails.
+- **Tree actions** are pure functions in `src/workspace/actions.ts` (add at a free floor spot, copy, remove, mode, color, move). Size rows, steps, snapping and limits are in `src/model/geometry.ts` (quarter inch, or 1 mm in mm mode; min ¼ in, max about 78 in; "Up" lifts a shape off the floor, holes may go below the floor).
+- **Which shape was tapped?** The engine returns one mesh, so `src/view/proxies.ts` builds a plain Three.js stand-in shape for every feature (from its own size/position). They are raycast for picking (invisible), drawn as the blue selection outline, and drawn as translucent dashed "ghosts" for holes (holes have no surface in the engine mesh). Tapping the already-selected shape picks the shape behind it (`chooseTap` in `view/Interaction.ts`). Tapping empty space deselects.
+- **Per-shape colors:** features have an optional `color` = id from `model/colors.ts` (green, blue, orange, yellow, purple, pink); ids, never free text. The combined mesh is colored per point: each vertex gets the color of the last solid that reaches it (`view/colorize.ts`, `geometry.solidAt`). Old projects without colors open green; unknown colors/non-text names are repaired on read (`model/repair.ts`, called from `readProject`). `TREE_VERSION` and `PROJECT_FORMAT` stay 1.
+- **Touch handles** (`workspace/Handles.tsx`, plain buttons over the view, 48 px targets): dot on top = height, dot on the side = width, small dot at the bottom = lift. **Dragging the selected shape itself slides it on the floor** (`view/Interaction.ts`; a selected hole is grabbed even when it is hidden inside a solid). Every value snaps to the grid. One drag = one undo step (a per-drag `mergeKey`). Turning the view is switched off while a drag is taking place (the Viewer's `pointerDownHook` runs before OrbitControls). Drag maths (rays, planes, closest point on a line) is in `view/dragMath.ts`.
+- New shapes (1 in) land on the nearest free floor spot and are selected; if off screen, the view refits (`Viewer.ensureVisible`). Reset view fits the model AND all shapes (holes included).
+- Keyboard: Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo, Delete/Backspace removes the selected shape (never while typing in a box).
+- About section in Settings: Cadabra MIT, OpenCascade LGPL 2.1 notice with source links (OCCT and replicad), replicad/Three.js/Preact MIT, Fredoka OFL, version.
+- Teen mode still shows this same kid workspace (the teen workspace is Milestone 8).
+- Test hook: `window.__cadabraWs` (engine snapshot, tree, selected id, shape/point screen positions, pick) for Playwright. The `?dev` page is unchanged and its tests still pass.
+
 ## Decisions made while owner was away
 
 - M3: crash journal in localStorage on top of IndexedDB, because IndexedDB saves finish after the tap and an iPad can kill the app in between.
@@ -79,6 +94,14 @@ main session instead).
 - M3: the app asks the browser to keep its data (`navigator.storage.persist()`) after the first save; it's local-only and reduces the risk of iPadOS clearing projects.
 - M3: projects live in their own IndexedDB database, separate from the error log, so a fault in one cannot affect the other.
 - M3: the Playwright test "engine download fails" now runs with service workers blocked. It failed 2 times in about 30 full runs: under load the service worker had already saved the engine and answered the download, so the blocked download the test needs never happened (the real app can't get stuck this way). It now also checks that the download really failed. Verified 20/20 alone and in repeated full runs.
+
+- M4: picking uses simple per-shape proxy geometry in Three.js (no engine changes, no new dependency); cheapest reliable way to know which shape was tapped.
+- M4: per-shape colors are done by coloring the mesh's points by which solid contains them, rather than building one engine mesh per shape (that would be slower and break the "one joined model" rule).
+- M4: colors are stored as short palette ids, so a damaged or hand-edited file can never inject anything odd; unknown ids repair to the default instead of rejecting the file.
+- M4: Print, Letters and Draw appear in the layout but are disabled/locked (Milestones 5 and 6), and Lessons is a "coming soon" card, so the screens match the mockups' layout without pretending to work.
+- M4: shape chips (a row of the build's shapes) were added to the view, not in the mockup: a hole inside a solid can't always be tapped in 3D, and kids must never get stuck.
+- M4: a selected hole can be dragged even when it is hidden behind a solid, because that is where holes normally are.
+- M4: the home screen JS doubled (23 kB → 47 kB raw) because the saving layer (database, journal, files) and the home/app code are now part of it; it still has no Three.js or engine. Accepted: gzip is only 18 kB.
 
 ## Measurements per milestone
 
@@ -89,11 +112,18 @@ First download = everything the service worker precaches (gzip). Engine numbers 
 | M2        | 7.3 MB         | 23.0 kB (9.4 kB gz) | 570.5 kB (141.9 kB gz) | ~0.8 s       | ~140 ms cold, 15–26 ms warm    | 100 MB, flat  |
 | M3        | 7.28 MB        | 23.0 kB (9.4 kB gz) | 583.7 kB (146.4 kB gz) | 0.79 s       | 128–197 ms cold, 14–24 ms warm | 100 MB, flat  |
 
+| M4 | 7.24 MB | 46.9 kB (18.0 kB gz) | 580 kB + 14 kB (144.7 + 5.1 kB gz) | 0.69 s | 11 ms warm (cold not re-measured) | 100 MB, flat |
+
 M3 extra: a pencil cup with a full 100-step undo history is a 31 KB journal, 0.14 ms to write out.
 
 ## Screenshots
 
-`npm run screens` (Playwright project `screens`, iPad landscape 1194×834) writes `docs/screenshots/`. It is excluded from `npm run test:e2e`, so normal runs never rewrite images. M3: `m3-home.png`, `m3-dev-saving.png` (no mockup for these temporary screens).
+`npm run screens` (Playwright project `screens`, iPad landscape 1194×834) writes `docs/screenshots/`. It is excluded from `npm run test:e2e`, so normal runs never rewrite images. M3: `m3-home.png`, `m3-dev-saving.png` (no mockup for these temporary screens; `m3-home.png` is the old placeholder home, don't regenerate it).
+M4: `m4-home.png`, `m4-workspace-hole-selected.png`, `m4-workspace-nothing-selected.png`, `m4-settings-about.png` (1194×834). Differences from the mockups:
+
+- Home: no real Lessons row (one "coming soon" card); build tiles use a simple colored shape icon, not a picture of the model; fonts/colors/cards match; the "Open" subtitle wraps onto two lines.
+- Workspace: no "Make it a hole" step card (lessons, M7) and no "Ready to print" badge (M5); Print is shown but disabled; Letters and Draw are shown locked (the mockup's Draw is dark and active); extra shape chips at the bottom-left; the mockup's side dot sits on the rim, ours is mid-height on the side and there is a third small dot at the bottom for lifting; the 6th/5th swatches (purple, pink) are extra; the hole is a blue translucent dashed ghost, not a dark inner floor; Undo shows greyed out when there is nothing to undo; zoom +/−/reset match; the floor grid is flat and square, not as faint as the mockup.
+- Settings/About: no mockup.
 
 ## Blocked
 
@@ -113,4 +143,4 @@ M3 extra: a pencil cup with a full 100-step undo history is a 31 KB journal, 0.1
 
 ## Layout
 
-`src/App.tsx` home screen; `src/components/` UI; `src/state/settings.ts`; `src/log/` error log, breadcrumbs, export; `src/model/` feature tree, units, validation, samples; `src/engine/` kernel core, worker, client; `src/project/` saving, undo, files; `src/view/` Three.js view; `src/dev/` temporary `?dev` page; `tests/unit` (engine tests use `// @vitest-environment node`), `tests/e2e`.
+`src/App.tsx` screen switch (splash/home/workspace); `src/home/` home screen; `src/workspace/` kid workspace (actions, tray, panel, handles); `src/components/` shared UI; `src/state/settings.ts`; `src/log/` error log, breadcrumbs, export; `src/model/` feature tree, units, validation, samples; `src/engine/` kernel core, worker, client; `src/project/` saving, undo, files; `src/view/` Three.js view (viewer, proxies, picking/dragging, colors); `src/dev/` temporary `?dev` page; `tests/unit` (engine tests use `// @vitest-environment node`), `tests/e2e`.
