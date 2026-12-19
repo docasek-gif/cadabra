@@ -6,6 +6,7 @@
 // allowed to crash the app.
 import { APP_VERSION } from '../log/errorLog';
 import { emptyTree, newId, type FeatureTree } from '../model/featureTree';
+import { repairTree } from '../model/repair';
 import { validateTree } from '../model/validate';
 import { MAX_UNDO } from './history';
 
@@ -95,7 +96,7 @@ function usableTree(t: unknown): t is FeatureTree {
 
 function treeList(v: unknown, keepNewest: boolean): FeatureTree[] {
   if (!Array.isArray(v)) return [];
-  const good = v.filter(usableTree).map((t) => structuredClone(t));
+  const good = v.filter(usableTree).map((t) => repairTree(structuredClone(t)));
   return keepNewest ? good.slice(-MAX_UNDO) : good.slice(0, MAX_UNDO);
 }
 
@@ -120,7 +121,7 @@ export function readProject(
   let future = treeList(raw.future, false);
   let tree: FeatureTree;
   if (usableTree(raw.tree)) {
-    tree = structuredClone(raw.tree);
+    tree = repairTree(structuredClone(raw.tree));
   } else {
     const prev = past.at(-1);
     if (!prev) return { ok: false, reason: 'damaged' };
