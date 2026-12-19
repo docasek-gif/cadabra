@@ -6,11 +6,13 @@ Installs like an app and works fully offline. No accounts, no ads, no tracking, 
 - **Cadabra**: kid mode, ages 7-10
 - **Cadabra Teen**: preteens and young teens
 
-Status: Milestone 2 (engine core) complete. The CAD engine works, but there is no kid or teen workspace yet. See [docs/SPEC.md](docs/SPEC.md) for the plan.
+Status: Milestone 3 (saving and undo) complete. The CAD engine, autosave, undo and project files work, but there is no kid or teen workspace yet. See [docs/SPEC.md](docs/SPEC.md) for the plan.
 
 ### Engine test page
 
 Add `?dev` to the address (for example `http://localhost:4173/?dev`) to open a temporary page that adds shapes and holes, builds a pencil cup, and shows the 3D model. Drag to turn it, scroll or pinch to zoom, right-drag or two-finger drag to slide.
+
+Everything on it saves by itself. Try: add shapes, close the tab, open it again (it comes back where you left off). Undo and Redo (or Ctrl+Z / Ctrl+Shift+Z) still work after reopening. **Save as file** downloads a `.cadabra` file; **Open file** opens one as a new build.
 
 ## Try it
 
@@ -34,6 +36,7 @@ npm run build        # production build into dist/
 npm run preview      # serve the build to test install and offline
 npm test             # unit tests, including the real CAD engine in Node
 npm run test:e2e     # browser tests (Chromium and WebKit)
+npm run screens      # save screenshots into docs/screenshots/
 ```
 
 Pushing to `main` runs the tests and deploys to GitHub Pages.
