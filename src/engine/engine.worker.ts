@@ -2,7 +2,7 @@
 // The engine's background worker. OpenCascade runs here, off the main thread,
 // so the screen never freezes while a model is built. If this worker crashes or
 // hangs, the screen throws it away and starts a new one.
-import opencascade from 'replicad-opencascadejs';
+import opencascade, { type InitOpenCascadeOptions } from 'replicad-opencascadejs';
 import wasmUrl from 'replicad-opencascadejs/wasm?url';
 import { setOC } from 'replicad';
 import { buildTree, describeKernelError, heapBytes } from './core';
@@ -13,32 +13,56 @@ declare const self: DedicatedWorkerGlobalScope;
 const send = (msg: FromWorker, transfer: Transferable[] = []) => self.postMessage(msg, transfer);
 
 /**
- * Download the engine ourselves with the browser's HTTP cache turned off.
+ * Download and start the engine ourselves, with the browser's HTTP cache turned off.
  * On a first visit the service worker downloads this same file at the same time
  * to save it for offline. If both downloads write the HTTP cache, the service
  * worker's copy fails (net::ERR_CACHE_WRITE_FAILURE) and offline never gets set
  * up. Once installed, the service worker answers this request from its copy.
  */
-async function downloadEngine(): Promise<ArrayBuffer> {
+async function instantiateEngine(imports: WebAssembly.Imports): Promise<WebAssembly.Instance> {
   const res = await fetch(wasmUrl, { cache: 'no-store' });
   if (!res.ok) throw new Error(`engine download failed: HTTP ${res.status}`);
-  return res.arrayBuffer();
+  if (res.headers.get('content-type')?.startsWith('application/wasm')) {
+    // Compile while it downloads.
+    return (await WebAssembly.instantiateStreaming(res, imports)).instance;
+  }
+  return (await WebAssembly.instantiate(await res.arrayBuffer(), imports)).instance;
+}
+
+// The loader's own download can't be told to skip the HTTP cache (and this build
+// ignores its `wasmBinary` option), so we use its `instantiateWasm` hook instead.
+type LoaderOptions = InitOpenCascadeOptions & {
+  instantiateWasm: (
+    imports: WebAssembly.Imports,
+    done: (instance: WebAssembly.Instance) => void,
+  ) => object;
+};
+
+function startEngine() {
+  return new Promise<Awaited<ReturnType<typeof opencascade>>>((resolve, reject) => {
+    const options: LoaderOptions = {
+      locateFile: () => wasmUrl,
+      instantiateWasm(imports, done) {
+        instantiateEngine(imports).then(done, reject); // a failed download must not hang
+        return {};
+      },
+    };
+    opencascade(options).then(resolve, reject);
+  });
 }
 
 const started = performance.now();
-const ready = downloadEngine()
-  .then((wasmBinary) => opencascade({ wasmBinary, locateFile: () => wasmUrl }))
-  .then(
-    (oc) => {
-      setOC(oc);
-      send({ type: 'ready', initMs: performance.now() - started, heapBytes: heapBytes() });
-      return true;
-    },
-    (e: unknown) => {
-      send({ type: 'init-failed', detail: describeKernelError(e) });
-      return false;
-    },
-  );
+const ready = startEngine().then(
+  (oc) => {
+    setOC(oc);
+    send({ type: 'ready', initMs: performance.now() - started, heapBytes: heapBytes() });
+    return true;
+  },
+  (e: unknown) => {
+    send({ type: 'init-failed', detail: describeKernelError(e) });
+    return false;
+  },
+);
 
 self.onmessage = async (e: MessageEvent<ToWorker>) => {
   const msg = e.data;
