@@ -10,6 +10,9 @@ export default defineConfig({
   // The OpenCascade loader finds its .wasm file relative to itself; pre-bundling
   // it in dev mode would break that.
   optimizeDeps: { exclude: ['replicad-opencascadejs'] },
+  // Three.js (the 3D view) is ~570 kB before compression. It loads only on screens
+  // that show a model, never on the home screen, so the default 500 kB warning is noise.
+  build: { chunkSizeWarningLimit: 700 },
   plugins: [
     preact(),
     VitePWA({

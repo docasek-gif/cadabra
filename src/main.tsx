@@ -9,4 +9,12 @@ installErrorLog();
 // Offline support. A new version waits until the app is closed and reopened.
 registerSW({ immediate: true });
 
-render(<App />, document.getElementById('app')!);
+const root = document.getElementById('app')!;
+
+// ?dev opens the temporary engine test page. It is loaded separately, so the
+// home screen never downloads the 3D view or the CAD engine.
+if (new URLSearchParams(location.search).has('dev')) {
+  void import('./dev/DevPage').then(({ DevPage }) => render(<DevPage />, root));
+} else {
+  render(<App />, root);
+}
