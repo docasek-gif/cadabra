@@ -12,18 +12,33 @@ declare const self: DedicatedWorkerGlobalScope;
 
 const send = (msg: FromWorker, transfer: Transferable[] = []) => self.postMessage(msg, transfer);
 
+/**
+ * Download the engine ourselves with the browser's HTTP cache turned off.
+ * On a first visit the service worker downloads this same file at the same time
+ * to save it for offline. If both downloads write the HTTP cache, the service
+ * worker's copy fails (net::ERR_CACHE_WRITE_FAILURE) and offline never gets set
+ * up. Once installed, the service worker answers this request from its copy.
+ */
+async function downloadEngine(): Promise<ArrayBuffer> {
+  const res = await fetch(wasmUrl, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`engine download failed: HTTP ${res.status}`);
+  return res.arrayBuffer();
+}
+
 const started = performance.now();
-const ready = opencascade({ locateFile: () => wasmUrl }).then(
-  (oc) => {
-    setOC(oc);
-    send({ type: 'ready', initMs: performance.now() - started, heapBytes: heapBytes() });
-    return true;
-  },
-  (e: unknown) => {
-    send({ type: 'init-failed', detail: describeKernelError(e) });
-    return false;
-  },
-);
+const ready = downloadEngine()
+  .then((wasmBinary) => opencascade({ wasmBinary, locateFile: () => wasmUrl }))
+  .then(
+    (oc) => {
+      setOC(oc);
+      send({ type: 'ready', initMs: performance.now() - started, heapBytes: heapBytes() });
+      return true;
+    },
+    (e: unknown) => {
+      send({ type: 'init-failed', detail: describeKernelError(e) });
+      return false;
+    },
+  );
 
 self.onmessage = async (e: MessageEvent<ToWorker>) => {
   const msg = e.data;
