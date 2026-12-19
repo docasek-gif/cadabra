@@ -5,8 +5,9 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 ## Current milestone
 
-**Milestones 1, 2 and 3: complete** (tags `m2-done`, `m3-done`; merged to `main` locally, NOT pushed).
-**Milestone 4 (Kid workspace): implemented on branch `milestone-4-kid-workspace`, awaiting the coordinator's verification** (merge to `main` + tag `m4-done` not done yet).
+**Milestones 1–4: complete** (tags `m2-done`, `m3-done`, `m4-done`; merged to `main` locally, NOT pushed).
+**Next: Milestone 5 (Printing)** on branch `milestone-5-printing`, built by a `sonnet` subagent.
+M4 gate re-run by the coordinator: lint, typecheck, prettier, 139 unit tests, build, and 5/5 full e2e runs (68/68) green.
 The owner is away and asked Claude to work through the milestones alone, one branch per
 milestone, merging to `main` and tagging `mN-done` only when unit + Playwright tests and the
 build pass. **Do not push until the owner says so.** Rules for working alone: if something
@@ -109,12 +110,11 @@ main session instead).
 
 First download = everything the service worker precaches (gzip). Engine numbers from the `?dev` page (Chrome, this PC) and Node.
 
-| Milestone | First download | Home screen JS      | Build-screen JS        | Engine start | Pencil cup build               | Kernel memory |
-| --------- | -------------- | ------------------- | ---------------------- | ------------ | ------------------------------ | ------------- |
-| M2        | 7.3 MB         | 23.0 kB (9.4 kB gz) | 570.5 kB (141.9 kB gz) | ~0.8 s       | ~140 ms cold, 15–26 ms warm    | 100 MB, flat  |
-| M3        | 7.28 MB        | 23.0 kB (9.4 kB gz) | 583.7 kB (146.4 kB gz) | 0.79 s       | 128–197 ms cold, 14–24 ms warm | 100 MB, flat  |
-
-| M4 | 7.24 MB | 46.9 kB (18.0 kB gz) | 580 kB + 14 kB (144.7 + 5.1 kB gz) | 0.69 s | 11 ms warm (cold not re-measured) | 100 MB, flat |
+| Milestone | First download | Home screen JS       | Build-screen JS                    | Engine start | Pencil cup build                  | Kernel memory |
+| --------- | -------------- | -------------------- | ---------------------------------- | ------------ | --------------------------------- | ------------- |
+| M2        | 7.3 MB         | 23.0 kB (9.4 kB gz)  | 570.5 kB (141.9 kB gz)             | ~0.8 s       | ~140 ms cold, 15–26 ms warm       | 100 MB, flat  |
+| M3        | 7.28 MB        | 23.0 kB (9.4 kB gz)  | 583.7 kB (146.4 kB gz)             | 0.79 s       | 128–197 ms cold, 14–24 ms warm    | 100 MB, flat  |
+| M4        | 7.24 MB        | 46.9 kB (18.0 kB gz) | 580 kB + 14 kB (144.7 + 5.1 kB gz) | 0.69 s       | 11 ms warm (cold not re-measured) | 100 MB, flat  |
 
 M3 extra: a pencil cup with a full 100-step undo history is a 31 KB journal, 0.14 ms to write out.
 
@@ -125,6 +125,7 @@ M4: `m4-home.png`, `m4-workspace-hole-selected.png`, `m4-workspace-nothing-selec
 
 - Home: no real Lessons row (one "coming soon" card); build tiles use a simple colored shape icon, not a picture of the model; fonts/colors/cards match; the "Open" subtitle wraps onto two lines.
 - Workspace: no "Make it a hole" step card (lessons, M7) and no "Ready to print" badge (M5); Print is shown but disabled; Letters and Draw are shown locked (the mockup's Draw is dark and active); extra shape chips at the bottom-left; the mockup's side dot sits on the rim, ours is mid-height on the side and there is a third small dot at the bottom for lifting; the 6th/5th swatches (purple, pink) are extra; the hole is a blue translucent dashed ghost, not a dark inner floor; Undo shows greyed out when there is nothing to undo; zoom +/−/reset match; the floor grid is flat and square, not as faint as the mockup.
+- Coordinator's extra notes: the "Robot box" tile shows a ball icon (the tile icon comes from one of the build's shapes, not its name); the hole's light ghost reads less clearly than the mockup's dark inner floor (revisit when polishing).
 - Settings/About: no mockup.
 
 ## Blocked
