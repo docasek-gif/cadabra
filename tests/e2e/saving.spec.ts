@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { pencilCupVolume } from '../../src/model/samples';
 
 // The engine downloads and starts a 23 MB kernel, so give it time.

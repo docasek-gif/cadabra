@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { pencilCupVolume } from '../../src/model/samples';
 
 // The engine downloads and starts a 23 MB kernel, so give it time.
@@ -80,9 +81,8 @@ test('the engine still builds offline after the first load', async ({ page, cont
 });
 
 test.describe('engine download fails', () => {
-  // Without a service worker, as on a first visit. Otherwise, on a slow or busy
-  // machine the service worker can finish saving the engine and answer the
-  // download itself, so the blocked download this test needs never happens.
+  // Without a service worker, as on a first visit, so the blocked download is the
+  // only way the page can get the engine (the test also checks it really failed).
   test.use({ serviceWorkers: 'block' });
 
   test('"Something went wrong", then Try again works', async ({ page }) => {

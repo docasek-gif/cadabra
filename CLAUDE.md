@@ -101,6 +101,8 @@ main session instead).
 - M4: Print, Letters and Draw appear in the layout but are disabled/locked (Milestones 5 and 6), and Lessons is a "coming soon" card, so the screens match the mockups' layout without pretending to work.
 - M4: shape chips (a row of the build's shapes) were added to the view, not in the mockup: a hole inside a solid can't always be tapped in 3D, and kids must never get stuck.
 - M4: a selected hole can be dragged even when it is hidden behind a solid, because that is where holes normally are.
+- M4: the random e2e failures (a WebKit test stuck for 2 minutes, then failing; about 1 full run in 10) are a bug in Playwright's WebKit for Windows, not in Cadabra: now and then a page with the 3D view stops getting animation frames while everything else on it keeps working, and Playwright can't click without them. Traced with in-browser probes; it happened in different tests (Try again, Save as file, dragging, pencil cup). Fixed in the tests only: `tests/e2e/fixtures.ts` gives every WebKit page a tiny watchdog that repaints a 1px dot when a frame is over a second late, which restarts frames, and prints a `[webkit] animation frames stalled` line when it had to. All e2e specs import `test`/`expect` from `./fixtures`. No test was skipped or loosened. This corrects the M3 note above: the service-worker explanation for the "engine download fails" failures was a guess that was never proven (the M3 failures were in Chromium and could not be reproduced in about 70 full runs here; service workers stay blocked in that test because it is a fair "first visit" either way).
+- M4: the offline smoke test checked the Fredoka font a moment too early (it loads just after the text appears; seen failing once in Chromium); it now waits for the font to finish loading, then checks it came from the cache.
 - M4: the home screen JS doubled (23 kB → 47 kB raw) because the saving layer (database, journal, files) and the home/app code are now part of it; it still has no Three.js or engine. Accepted: gzip is only 18 kB.
 
 ## Measurements per milestone
@@ -137,6 +139,7 @@ M4: `m4-home.png`, `m4-workspace-hole-selected.png`, `m4-workspace-nothing-selec
 - `npm run lint` / `npm run typecheck` / `npm run format`
 - `npm test`: Vitest unit tests
 - `npm run test:e2e`: Playwright in Chromium + WebKit (builds and serves first). One-time: `npx playwright install chromium webkit`. If an old `vite preview` is still running on port 4173, Playwright reuses it and tests the OLD build: stop it first.
+- e2e specs import `test` and `expect` from `tests/e2e/fixtures.ts` (not `@playwright/test`) so WebKit pages get the animation-frame watchdog (see Decisions, M4).
 - `npm run screens`: screenshots into `docs/screenshots/`
 - `npm run icons`: regenerate PNG icons from `public/icons/icon.svg`
 - Deploy: push to `main`. One-time: GitHub repo Settings > Pages > Source: GitHub Actions.
