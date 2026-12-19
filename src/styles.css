@@ -368,6 +368,49 @@ button:focus-visible {
   font-size: 0.9rem;
 }
 
+.dev-buttons button:disabled {
+  opacity: 0.45;
+}
+
+.dev-notice {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #ffe9e0;
+  color: #8a2c00;
+  font-weight: 600;
+}
+
+.dev-name {
+  width: 100%;
+  min-height: 40px;
+  font: inherit;
+  border: 2px solid var(--shadow);
+  border-radius: 10px;
+  padding: 0 10px;
+}
+
+.dev-builds {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.dev-builds button {
+  width: 100%;
+  min-height: 48px;
+  text-align: left;
+  border: 2px solid transparent;
+  background: var(--bg);
+  border-radius: 12px;
+  padding: 0 12px;
+}
+
+.dev-builds button[aria-current='true'] {
+  border-color: currentColor;
+}
+
 @media (max-width: 700px) {
   .dev-body {
     grid-template-columns: 1fr;

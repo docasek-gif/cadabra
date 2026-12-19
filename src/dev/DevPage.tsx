@@ -1,5 +1,5 @@
 // Temporary developer page, opened with ?dev in the address. Not for kids: it
-// exists to see the engine working before the real workspace is built.
+// exists to see the engine and saving working before the real workspace is built.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { EngineClient, type EngineSnapshot } from '../engine/client';
 import { track } from '../log/breadcrumbs';
@@ -14,6 +14,18 @@ import {
 } from '../model/featureTree';
 import { pencilCup } from '../model/samples';
 import { MM_PER_INCH, QUARTER_INCH_MM, formatLength, snapToQuarterInch } from '../model/units';
+import type { EditorSnapshot, ProjectEditor, SaveStatus } from '../project/editor';
+import { FILE_MESSAGES, downloadProject, readProjectFile } from '../project/fileIO';
+import {
+  closeBuild,
+  openBuild,
+  reopenLastBuild,
+  startImportedBuild,
+  startNewBuild,
+} from '../project/launch';
+import type { ProjectSummary } from '../project/project';
+import { listProjects } from '../project/projectDb';
+import { noteSettled } from '../project/session';
 import { loadSettings, type Unit } from '../state/settings';
 import { ModelView } from '../view/ModelView';
 import type { Viewer } from '../view/Viewer';
@@ -28,6 +40,12 @@ declare global {
     };
   }
 }
+
+const SAVE_TEXT: Record<SaveStatus, string> = {
+  saved: 'Saved',
+  saving: 'Saving…',
+  failed: 'Not saved yet. Trying again…',
+};
 
 function describe(f: Feature, unit: Unit): string {
   const L = (mm: number) => formatLength(mm, unit, 'kid');
@@ -47,9 +65,14 @@ function describe(f: Feature, unit: Unit): string {
 export function DevPage() {
   const client = useMemo(() => new EngineClient(), []);
   const [snap, setSnap] = useState(client.snapshot);
-  const [tree, setTree] = useState<FeatureTree>(emptyTree);
+  const [editor, setEditor] = useState<ProjectEditor | null>(null);
+  const [ed, setEd] = useState<EditorSnapshot | null>(null);
+  const [builds, setBuilds] = useState<ProjectSummary[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
   const [unit, setUnit] = useState<Unit>(() => loadSettings().unit);
   const viewer = useRef<Viewer | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const settled = useRef(false);
 
   useEffect(() => {
     const off = client.subscribe(setSnap);
@@ -64,10 +87,81 @@ export function DevPage() {
     };
   }, [client]);
 
+  // At launch: reopen the build that was open last time, or start a new one.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const e = (await reopenLastBuild()) ?? startNewBuild({ name: 'Engine test' });
+      if (cancelled) void e.close();
+      else setEditor(e);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Follow the open build: show it, and send every new tree to the engine.
+  useEffect(() => {
+    if (!editor) return;
+    settled.current = false;
+    setEd(editor.snapshot);
+    let lastTree = editor.tree;
+    client.build(lastTree);
+    const off = editor.subscribe((s) => {
+      setEd(s);
+      if (s.project.tree !== lastTree) {
+        lastTree = s.project.tree;
+        client.build(lastTree);
+      }
+    });
+    return off;
+  }, [editor, client]);
+
+  // The build has shown on screen without crashing: don't count this as a failed open.
+  const shown =
+    snap.status === 'error' ||
+    (snap.status === 'ready' && (snap.model !== null || snap.errors.length > 0));
+  useEffect(() => {
+    if (editor && shown && !settled.current) {
+      settled.current = true;
+      noteSettled();
+    }
+  }, [editor, shown]);
+
+  // Keep the list of builds fresh after each save.
+  const saveStatus = ed?.saveStatus;
+  useEffect(() => {
+    if (saveStatus === 'saved') void listProjects().then(setBuilds, () => undefined);
+  }, [saveStatus, ed?.project.id, ed?.project.name]);
+
+  // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y (Cmd on a Mac).
+  useEffect(() => {
+    if (!editor) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.target instanceof HTMLInputElement) return;
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) editor.undo();
+      else if (k === 'y' || (k === 'z' && e.shiftKey)) editor.redo();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editor]);
+
+  // Close the current build first, then open the next (so the session records the new one).
+  const switchTo = async (next: () => Promise<ProjectEditor | null> | ProjectEditor) => {
+    setNotice(null);
+    if (editor) await closeBuild(editor);
+    const e = await next();
+    setEditor(e ?? startNewBuild({ name: 'Engine test' }));
+  };
+
+  const tree: FeatureTree = ed?.project.tree ?? emptyTree();
   const update = (next: FeatureTree, action: string) => {
     track(`dev: ${action}`);
-    setTree(next);
-    client.build(next);
+    setNotice(null);
+    editor?.change(next);
   };
 
   const solids = tree.features.filter((f) => f.mode === 'solid');
@@ -91,6 +185,15 @@ export function DevPage() {
     );
   };
 
+  const onFile = async (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    input.value = ''; // choosing the same file again still works
+    if (!file) return;
+    const r = await readProjectFile(file);
+    if (r.ok) await switchTo(() => startImportedBuild(r.project));
+    else setNotice(FILE_MESSAGES[r.reason]);
+  };
+
   const { model, status } = snap;
   const volumeIn3 = model ? model.volume / IN3_MM3 : 0;
 
@@ -99,6 +202,22 @@ export function DevPage() {
       <header class="dev-bar">
         <h1>Engine test</h1>
         <div class="dev-buttons">
+          <button
+            type="button"
+            disabled={!ed?.canUndo}
+            onClick={() => editor?.undo()}
+            aria-label="Undo"
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            disabled={!ed?.canRedo}
+            onClick={() => editor?.redo()}
+            aria-label="Redo"
+          >
+            Redo
+          </button>
           <button type="button" onClick={() => add(box({ position: nextSpot() }), 'add box')}>
             Add box
           </button>
@@ -136,6 +255,27 @@ export function DevPage() {
             {unit === 'in' ? 'Show mm' : 'Show in'}
           </button>
         </div>
+        <div class="dev-buttons">
+          <button
+            type="button"
+            onClick={() => void switchTo(() => startNewBuild({ name: 'Engine test' }))}
+          >
+            New build
+          </button>
+          <button type="button" disabled={!ed} onClick={() => ed && downloadProject(ed.project)}>
+            Save as file
+          </button>
+          <button type="button" onClick={() => fileInput.current?.click()}>
+            Open file
+          </button>
+          <input
+            ref={fileInput}
+            type="file"
+            hidden
+            data-testid="open-file"
+            onChange={(e) => void onFile(e.currentTarget)}
+          />
+        </div>
       </header>
 
       <section class="dev-body">
@@ -147,7 +287,27 @@ export function DevPage() {
         />
 
         <aside class="dev-info">
+          {notice && (
+            <p class="dev-notice" role="alert" data-testid="dev-notice">
+              {notice}
+            </p>
+          )}
           <dl>
+            <dt>Build</dt>
+            <dd>
+              <input
+                key={ed?.project.id ?? ''}
+                class="dev-name"
+                aria-label="Build name"
+                defaultValue={ed?.project.name ?? ''}
+                disabled={!ed}
+                onChange={(e) => editor?.rename(e.currentTarget.value)}
+              />
+            </dd>
+            <dt>Saved</dt>
+            <dd data-testid="dev-save" data-status={ed?.saveStatus ?? ''}>
+              {ed ? SAVE_TEXT[ed.saveStatus] : '–'}
+            </dd>
             <dt>Engine</dt>
             <dd data-testid="dev-status">{status}</dd>
             <dt>Volume</dt>
@@ -168,10 +328,12 @@ export function DevPage() {
             </dd>
           </dl>
           <h2>Shapes</h2>
-          {tree.features.length === 0 ? (
+          {!ed ? (
+            <p>Opening…</p>
+          ) : tree.features.length === 0 ? (
             <p>None yet. Add one!</p>
           ) : (
-            <ol class="dev-features">
+            <ol class="dev-features" data-testid="dev-shapes">
               {tree.features.map((f) => {
                 const err = snap.errors.find((e) => e.featureId === f.id);
                 return (
@@ -183,6 +345,20 @@ export function DevPage() {
               })}
             </ol>
           )}
+          <h2>My builds</h2>
+          <ul class="dev-builds" data-testid="dev-builds">
+            {builds.map((b) => (
+              <li key={b.id}>
+                <button
+                  type="button"
+                  aria-current={b.id === ed?.project.id ? 'true' : undefined}
+                  onClick={() => b.id !== ed?.project.id && void switchTo(() => openBuild(b.id))}
+                >
+                  {b.name} · {b.shapeCount} shapes
+                </button>
+              </li>
+            ))}
+          </ul>
         </aside>
       </section>
     </main>
