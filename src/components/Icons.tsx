@@ -181,3 +181,19 @@ export function ShapePicture({
     </svg>
   );
 }
+
+export const WarnIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M12 4l9 16H3zM12 10v4M12 17.2v.1" />
+  </Stroke>
+);
+export const CheckCircleIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM8 12.5l3 3 5-6" />
+  </Stroke>
+);
+export const EyeIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" />
+  </Stroke>
+);

@@ -59,6 +59,11 @@ export function App() {
     update({ ...settings, unit });
   };
 
+  const setPrinter = (printer: string) => {
+    track(`printer: ${printer}`);
+    update({ ...settings, printer });
+  };
+
   const show = (e: ProjectEditor | null) => {
     if (e) void loadWorkspace();
     setEditor(e);
@@ -85,6 +90,7 @@ export function App() {
           key={editor.project.id}
           editor={editor}
           unit={settings.unit}
+          printerId={settings.printer}
           onHome={() => setEditor(null)}
         />
       </Suspense>
@@ -112,6 +118,8 @@ export function App() {
         <SettingsPanel
           unit={settings.unit}
           onUnit={setUnit}
+          printer={settings.printer}
+          onPrinter={setPrinter}
           onClose={() => {
             track('close settings');
             setShowSettings(false);

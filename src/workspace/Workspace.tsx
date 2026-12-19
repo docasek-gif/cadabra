@@ -10,6 +10,8 @@ import { stepRow, type SizeKey } from '../model/geometry';
 import type { EditorSnapshot, ProjectEditor } from '../project/editor';
 import { closeBuild } from '../project/launch';
 import { noteSettled } from '../project/session';
+import { presetById } from '../print/presets';
+import { checkPrintable, EMPTY_ANALYSIS } from '../print/rules';
 import type { Unit } from '../state/settings';
 import { ModelView } from '../view/ModelView';
 import { Interaction } from '../view/Interaction';
@@ -23,6 +25,8 @@ import {
   ResetViewIcon,
   ShapePicture,
   UndoIcon,
+  WarnIcon,
+  CheckCircleIcon,
 } from '../components/Icons';
 import {
   addShape,
@@ -35,6 +39,7 @@ import {
 } from './actions';
 import { Handles } from './Handles';
 import { PropertiesPanel } from './PropertiesPanel';
+import { PrintSheet, type PrintCheck } from './PrintSheet';
 import { Tray } from './Tray';
 
 declare global {
@@ -58,18 +63,23 @@ declare global {
 interface Props {
   editor: ProjectEditor;
   unit: Unit;
+  /** Id of the chosen printer preset. */
+  printerId: string;
   onHome: () => void;
 }
 
 const hex = (id: string) => PALETTE.find((c) => c.id === id)?.hex ?? '#3cc48d';
 
-export default function Workspace({ editor, unit, onHome }: Props) {
+export default function Workspace({ editor, unit, printerId, onHome }: Props) {
   const client = useMemo(() => new EngineClient(), []);
   const [engine, setEngine] = useState(client.snapshot);
   const [ed, setEd] = useState<EditorSnapshot>(editor.snapshot);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [viewer, setViewer] = useState<Viewer | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [check, setCheck] = useState<PrintCheck>({ status: 'checking' });
   const settled = useRef(false);
+  const printer = presetById(printerId);
   // A shape just added: bring the view round to it if it landed off screen.
   const reveal = useRef<string | null>(null);
 
@@ -102,6 +112,34 @@ export default function Workspace({ editor, unit, onHome }: Props) {
       }
     });
   }, [editor, client]);
+
+  // Printability check: measured by the engine a moment after the last change.
+  useEffect(() => {
+    if (tree.features.length === 0) {
+      setCheck({ status: 'done', analysis: EMPTY_ANALYSIS, preview: null });
+      return;
+    }
+    setCheck({ status: 'checking' });
+    let stale = false;
+    const timer = setTimeout(() => {
+      client.check(tree, printer.volume).then(
+        (r) => {
+          if (stale) return;
+          setCheck(
+            r.ok
+              ? { status: 'done', analysis: r.analysis, preview: r.preview }
+              : { status: 'failed' },
+          );
+        },
+        () => !stale && setCheck({ status: 'failed' }),
+      );
+    }, 500);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [tree, printer, client]);
+  const issues = check.status === 'done' ? checkPrintable(check.analysis, printer) : null;
 
   // The build has shown without crashing: opening it counts as having worked.
   const shown =
@@ -225,6 +263,8 @@ export default function Workspace({ editor, unit, onHome }: Props) {
     void closeBuild(editor).finally(onHome);
   };
 
+  const showBadge = issues !== null && !(check.status === 'done' && check.analysis.empty);
+
   return (
     <main class="workspace" data-testid="workspace">
       <header class="ws-top">
@@ -263,8 +303,16 @@ export default function Workspace({ editor, unit, onHome }: Props) {
           >
             <RedoIcon />
           </button>
-          {/* Printing arrives in Milestone 5. */}
-          <button type="button" class="top-btn print-btn" disabled aria-label="Print, coming soon">
+          <button
+            type="button"
+            class="top-btn print-btn"
+            aria-label="Print"
+            data-testid="print-button"
+            onClick={() => {
+              track('open print');
+              setPrintOpen(true);
+            }}
+          >
             <PrintIcon /> <span>Print</span>
           </button>
         </div>
@@ -285,7 +333,11 @@ export default function Workspace({ editor, unit, onHome }: Props) {
           <Handles viewer={viewer} feature={selected} tree={tree} unit={unit} change={change} />
 
           {tree.features.length > 0 && (
-            <div class="chips" role="group" aria-label="Shapes in this build">
+            <div
+              class={`chips ${showBadge ? 'has-badge' : ''}`}
+              role="group"
+              aria-label="Shapes in this build"
+            >
               {tree.features.map((f) => (
                 <button
                   type="button"
@@ -304,6 +356,25 @@ export default function Workspace({ editor, unit, onHome }: Props) {
                 </button>
               ))}
             </div>
+          )}
+
+          {showBadge && issues && (
+            <button
+              type="button"
+              class={`print-badge ${issues.length === 0 ? 'ready' : 'warn'}`}
+              data-testid={issues.length === 0 ? 'badge-ready' : 'badge-warn'}
+              onClick={() => setPrintOpen(true)}
+            >
+              {issues.length === 0 ? <CheckCircleIcon size={34} /> : <WarnIcon size={34} />}
+              <span>
+                <strong>{issues.length === 0 ? 'Ready to print' : 'Check before printing'}</strong>
+                <small>
+                  {issues.length === 0
+                    ? `Fits ${printer.name} · flat on the bed`
+                    : (issues[0]?.message ?? '')}
+                </small>
+              </span>
+            </button>
           )}
 
           {tree.features.length === 0 && engine.status !== 'loading' && (
@@ -333,6 +404,22 @@ export default function Workspace({ editor, unit, onHome }: Props) {
           onRemove={onRemove}
         />
       </div>
+
+      {printOpen && (
+        <PrintSheet
+          client={client}
+          tree={tree}
+          buildName={ed.project.name}
+          printer={printer}
+          unit={unit}
+          check={check}
+          onShow={(id) => {
+            setSelectedId(id);
+            setPrintOpen(false);
+          }}
+          onClose={() => setPrintOpen(false)}
+        />
+      )}
     </main>
   );
 }

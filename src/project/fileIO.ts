@@ -11,18 +11,22 @@ import {
   type ReadFailure,
 } from './project';
 
-export function downloadProject(p: Project): void {
-  track('export build');
-  const blob = new Blob([projectToFile(p)], { type: 'application/json' });
+/** Hand a file to the browser's own download (also works on iPad). */
+export function downloadBlob(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = fileNameFor(p);
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   a.remove();
   // Revoke later: Safari starts the download after this function returns.
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export function downloadProject(p: Project): void {
+  track('export build');
+  downloadBlob(new Blob([projectToFile(p)], { type: 'application/json' }), fileNameFor(p));
 }
 
 export type FileFailure = ReadFailure | 'too-big' | 'unreadable';

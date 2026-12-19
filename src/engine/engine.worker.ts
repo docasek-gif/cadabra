@@ -6,6 +6,7 @@ import opencascade, { type InitOpenCascadeOptions } from 'replicad-opencascadejs
 import wasmUrl from 'replicad-opencascadejs/wasm?url';
 import { setOC } from 'replicad';
 import { buildTree, describeKernelError, heapBytes } from './core';
+import { analyzeTree, exportTree } from './printCore';
 import type { FromWorker, ToWorker } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -66,11 +67,22 @@ const ready = startEngine().then(
 
 self.onmessage = async (e: MessageEvent<ToWorker>) => {
   const msg = e.data;
-  if (msg.type !== 'build' || !(await ready)) return;
-  const result = buildTree(msg.tree);
-  // Hand the mesh arrays over instead of copying them.
-  const transfer = result.ok
-    ? Object.values(result.model.mesh).map((a: Float32Array | Uint32Array) => a.buffer)
-    : [];
-  send({ type: 'built', id: msg.id, result, heapBytes: heapBytes() }, transfer);
+  if (!(await ready)) return;
+  if (msg.type === 'build') {
+    const result = buildTree(msg.tree);
+    // Hand the mesh arrays over instead of copying them.
+    const transfer = result.ok
+      ? Object.values(result.model.mesh).map((a: Float32Array | Uint32Array) => a.buffer)
+      : [];
+    send({ type: 'built', id: msg.id, result, heapBytes: heapBytes() }, transfer);
+  } else if (msg.type === 'check') {
+    const result = analyzeTree(msg.tree, msg.bed);
+    const transfer = result.ok
+      ? [result.preview.vertices.buffer, result.preview.triangles.buffer]
+      : [];
+    send({ type: 'checked', id: msg.id, result }, transfer);
+  } else if (msg.type === 'export') {
+    const result = exportTree(msg.tree, msg.bed, msg.format, msg.title);
+    send({ type: 'exported', id: msg.id, result }, result.ok ? [result.bytes.buffer] : []);
+  }
 };

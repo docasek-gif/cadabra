@@ -2,15 +2,18 @@ import { track } from '../log/breadcrumbs';
 import { APP_VERSION } from '../log/errorLog';
 import { downloadLog } from '../log/exportLog';
 import type { Unit } from '../state/settings';
+import { PRINTER_PRESETS } from '../print/presets';
 import { CloseIcon, DownloadIcon } from './Icons';
 
 interface Props {
   unit: Unit;
   onUnit: (u: Unit) => void;
+  printer: string;
+  onPrinter: (id: string) => void;
   onClose: () => void;
 }
 
-export function SettingsPanel({ unit, onUnit, onClose }: Props) {
+export function SettingsPanel({ unit, onUnit, printer, onPrinter, onClose }: Props) {
   return (
     <div class="overlay" role="dialog" aria-modal="true" aria-label="Settings">
       <div class="panel">
@@ -27,6 +30,21 @@ export function SettingsPanel({ unit, onUnit, onClose }: Props) {
           <button type="button" aria-pressed={unit === 'mm'} onClick={() => onUnit('mm')}>
             mm
           </button>
+        </div>
+
+        <h3>Printer</h3>
+        <div class="printer-list" role="group" aria-label="Printer">
+          {PRINTER_PRESETS.map((p) => (
+            <button
+              type="button"
+              key={p.id}
+              aria-pressed={printer === p.id}
+              data-testid={`printer-${p.id}`}
+              onClick={() => onPrinter(p.id)}
+            >
+              {p.name}
+            </button>
+          ))}
         </div>
 
         <h3>Grown-up</h3>
