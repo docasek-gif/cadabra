@@ -3,8 +3,17 @@
 // draw a hole, which has been cut away and has no surface) the view builds a plain
 // Three.js shape for every feature from its own size and position. They are cheap
 // (a few hundred triangles each) and are rebuilt on every change.
-import { BoxGeometry, CylinderGeometry, SphereGeometry, type BufferGeometry } from 'three';
+import {
+  BoxGeometry,
+  CylinderGeometry,
+  ExtrudeGeometry,
+  Shape,
+  SphereGeometry,
+  type BufferGeometry,
+} from 'three';
 import type { Feature } from '../model/featureTree';
+import { featureWidth } from '../model/geometry';
+import { flatten } from '../model/outline';
 
 const SEGMENTS = 48;
 
@@ -28,6 +37,22 @@ export function proxyGeometry(f: Feature): BufferGeometry {
       const g = new SphereGeometry(f.diameter / 2, 32, 20);
       g.rotateX(Math.PI / 2);
       g.translate(p.x, p.y, p.z + f.diameter / 2);
+      return g;
+    }
+    case 'text': {
+      // A box around the word: tapping the gaps between letters still selects it.
+      const g = new BoxGeometry(featureWidth(f), f.size, f.thickness);
+      g.translate(p.x, p.y, p.z + f.thickness / 2);
+      return g;
+    }
+    case 'outline': {
+      // The drawn outline itself, pulled up.
+      const pts = flatten(f.shape);
+      const shape = new Shape();
+      pts.forEach(([x, y], i) => (i === 0 ? shape.moveTo(x, y) : shape.lineTo(x, y)));
+      shape.closePath();
+      const g = new ExtrudeGeometry(shape, { depth: f.height, bevelEnabled: false });
+      g.translate(p.x, p.y, p.z);
       return g;
     }
   }

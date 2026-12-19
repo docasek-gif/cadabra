@@ -7,8 +7,9 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { Feature, FeatureTree } from '../model/featureTree';
 import {
   featureHeight,
+  featureWidth,
+  hasSideHandle,
   heightKey,
-  sizeRows,
   snapLength,
   widthKey,
   withSize,
@@ -23,6 +24,8 @@ import { replaceFeature } from './actions';
 type HandleName = 'top' | 'side' | 'lift';
 
 interface Props {
+  /** Which handles to show (default: all). The pull-up screen shows only the top one. */
+  only?: HandleName[];
   viewer: Viewer | null;
   feature: Feature | null;
   tree: FeatureTree;
@@ -33,8 +36,7 @@ interface Props {
 /** Where each handle sits in the world, for a shape. */
 export function handleAnchors(f: Feature): Record<HandleName, { x: number; y: number; z: number }> {
   const h = featureHeight(f);
-  const key = widthKey(f);
-  const w = sizeRows(f).find((r) => r.key === key)?.mm ?? 0;
+  const w = featureWidth(f);
   const p = f.position;
   return {
     top: { x: p.x, y: p.y, z: p.z + h },
@@ -55,7 +57,13 @@ export function dragHandle(
   if (which === 'side') {
     const x = xOnSidewaysLine(ray, a.side.y, a.side.z);
     if (x === null) return null;
-    return withSize(f, widthKey(f), snapLength(2 * (x - grabOffset - f.position.x), unit));
+    const width = 2 * (x - grabOffset - f.position.x);
+    if (f.kind === 'text') {
+      // Pulling the side makes the letters bigger or smaller (the word keeps its shape).
+      const now = featureWidth(f);
+      return now > 0 ? withSize(f, widthKey(f), snapLength((f.size * width) / now, unit)) : null;
+    }
+    return withSize(f, widthKey(f), snapLength(width, unit));
   }
   const z = heightOnVerticalLine(ray, f.position.x, f.position.y);
   if (z === null) return null;
@@ -75,7 +83,7 @@ function startOffset(f: Feature, which: HandleName, ray: Ray): number {
 
 let dragCounter = 0;
 
-export function Handles({ viewer, feature, tree, unit, change }: Props) {
+export function Handles({ only, viewer, feature, tree, unit, change }: Props) {
   const els = useRef<Partial<Record<HandleName, HTMLDivElement | null>>>({});
   const live = useRef({ feature, tree, unit, change });
   live.current = { feature, tree, unit, change };
@@ -136,20 +144,29 @@ export function Handles({ viewer, feature, tree, unit, change }: Props) {
     },
   });
   const tall = formatLength(featureHeight(feature), unit, 'kid');
+  const show = (name: HandleName) => !only || only.includes(name);
 
   return (
     <div class="handles">
-      <div class="handle handle-top" data-testid="handle-top" {...common('top')}>
-        <span class="handle-label">{tall} tall</span>
-        <span class="handle-arrow" aria-hidden="true" />
-        <span class="handle-dot" />
-      </div>
-      <div class="handle handle-side" data-testid="handle-side" {...common('side')}>
-        <span class="handle-dot" />
-      </div>
-      <div class="handle handle-lift" data-testid="handle-lift" {...common('lift')}>
-        <span class="handle-dot small" />
-      </div>
+      {show('top') && (
+        <div class="handle handle-top" data-testid="handle-top" {...common('top')}>
+          <span class="handle-label">
+            {tall} {feature.kind === 'text' || feature.kind === 'outline' ? 'thick' : 'tall'}
+          </span>
+          <span class="handle-arrow" aria-hidden="true" />
+          <span class="handle-dot" />
+        </div>
+      )}
+      {show('side') && hasSideHandle(feature) && (
+        <div class="handle handle-side" data-testid="handle-side" {...common('side')}>
+          <span class="handle-dot" />
+        </div>
+      )}
+      {show('lift') && (
+        <div class="handle handle-lift" data-testid="handle-lift" {...common('lift')}>
+          <span class="handle-dot small" />
+        </div>
+      )}
     </div>
   );
 }

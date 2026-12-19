@@ -23,7 +23,7 @@ export default defineConfig({
       includeAssets: ['icons/*', 'fonts/*'],
       workbox: {
         // .wasm is the CAD engine: it must be saved for offline use like everything else.
-        globPatterns: ['**/*.{js,css,html,woff2,png,svg,ico,webmanifest,wasm}'],
+        globPatterns: ['**/*.{js,css,html,woff2,ttf,png,svg,ico,webmanifest,wasm}'],
         // The engine is about 23 MB; Workbox skips files over 2 MB unless told otherwise.
         maximumFileSizeToCacheInBytes: 30 * 1024 * 1024,
         clientsClaim: true,

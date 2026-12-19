@@ -4,8 +4,11 @@
 // hangs, the screen throws it away and starts a new one.
 import opencascade, { type InitOpenCascadeOptions } from 'replicad-opencascadejs';
 import wasmUrl from 'replicad-opencascadejs/wasm?url';
+import fontUrl from '../assets/fonts/Fredoka-Bold.ttf?url';
 import { setOC } from 'replicad';
 import { buildTree, describeKernelError, heapBytes } from './core';
+import { fontInstalled, installFont } from './font';
+import type { FeatureTree } from '../model/featureTree';
 import { analyzeTree, exportTree } from './printCore';
 import type { FromWorker, ToWorker } from './protocol';
 
@@ -65,9 +68,31 @@ const ready = startEngine().then(
   },
 );
 
+/**
+ * The letters font is only downloaded when a build has letters in it (the font parser
+ * is part of the engine, but the 35 kB file is not needed until then). It is saved for
+ * offline use with the rest of the app. A failed download is simply tried again with the
+ * next build; until then the letters report a friendly error instead of stopping the app.
+ */
+let fontLoading: Promise<void> | null = null;
+async function ensureFont(tree: FeatureTree): Promise<void> {
+  if (fontInstalled() || !tree.features.some((f) => f.kind === 'text')) return;
+  fontLoading ??= (async () => {
+    try {
+      const res = await fetch(fontUrl, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`letters font download failed: HTTP ${res.status}`);
+      await installFont(await res.arrayBuffer());
+    } catch {
+      // Stay uninstalled: the build reports the letters as failed, the next build retries.
+    }
+  })().finally(() => (fontLoading = null));
+  await fontLoading;
+}
+
 self.onmessage = async (e: MessageEvent<ToWorker>) => {
   const msg = e.data;
   if (!(await ready)) return;
+  await ensureFont(msg.tree);
   if (msg.type === 'build') {
     const result = buildTree(msg.tree);
     // Hand the mesh arrays over instead of copying them.

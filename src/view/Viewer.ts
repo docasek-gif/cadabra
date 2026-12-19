@@ -156,10 +156,15 @@ export class Viewer {
       g.setAttribute(
         'color',
         new BufferAttribute(
-          vertexColors(model.mesh.vertices, colorTree, (hex) => {
-            const c = new Color(hex);
-            return [c.r, c.g, c.b];
-          }),
+          vertexColors(
+            model.mesh.vertices,
+            colorTree,
+            (hex) => {
+              const c = new Color(hex);
+              return [c.r, c.g, c.b];
+            },
+            model.mesh.normals,
+          ),
           3,
         ),
       );

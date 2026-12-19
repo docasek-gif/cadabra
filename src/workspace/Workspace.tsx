@@ -5,8 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { EngineClient, type EngineSnapshot } from '../engine/client';
 import { track } from '../log/breadcrumbs';
 import { PALETTE } from '../model/colors';
-import type { FeatureKind, FeatureTree } from '../model/featureTree';
-import { stepRow, type SizeKey } from '../model/geometry';
+import type { FeatureTree } from '../model/featureTree';
+import { featureHeight, stepRow, type SizeKey } from '../model/geometry';
 import type { EditorSnapshot, ProjectEditor } from '../project/editor';
 import { closeBuild } from '../project/launch';
 import { noteSettled } from '../project/session';
@@ -35,8 +35,12 @@ import {
   replaceFeature,
   setColor,
   setMode,
+  setText,
   shapeName,
+  type TrayKind,
 } from './actions';
+import { DrawMode } from './DrawMode';
+import { readDrawingFlag, writeDrawingFlag } from './drawingFlag';
 import { Handles } from './Handles';
 import { PropertiesPanel } from './PropertiesPanel';
 import { PrintSheet, type PrintCheck } from './PrintSheet';
@@ -79,6 +83,13 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
   const [printOpen, setPrintOpen] = useState(false);
   const [check, setCheck] = useState<PrintCheck>({ status: 'checking' });
   const settled = useRef(false);
+  // The drawing screen. A reload in the middle of a drawing puts the child back in it.
+  const [drawing, setDrawing] = useState<{ createdId: string | null } | null>(() => {
+    const flag = readDrawingFlag(editor.project.id);
+    return flag ? { createdId: flag.createdId } : null;
+  });
+  // Letters just added: their word box takes the keyboard.
+  const [focusId, setFocusId] = useState<string | null>(null);
   const printer = presetById(printerId);
   // A shape just added: bring the view round to it if it landed off screen.
   const reveal = useRef<string | null>(null);
@@ -177,12 +188,13 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
     const f = id ? tree.features.find((x) => x.id === id) : null;
     if (!f || !viewer) return;
     reveal.current = null;
-    const h = f.kind === 'box' ? f.size.z : f.kind === 'sphere' ? f.diameter : f.height;
+    const h = featureHeight(f);
     viewer.ensureVisible({ x: f.position.x, y: f.position.y, z: f.position.z + h / 2 });
   }, [tree, viewer]);
 
   // Keyboard: undo, redo, delete.
   useEffect(() => {
+    if (drawing) return; // the drawing screen has its own keys
     const onKey = (e: KeyboardEvent) => {
       const t = e.target;
       if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return;
@@ -200,7 +212,7 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editor, selectedId]);
+  }, [editor, selectedId, drawing]);
 
   // Test hook.
   useEffect(() => {
@@ -211,7 +223,7 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
         const f = live.current.tree.features.find((x) => x.id === id);
         if (!f || !viewer) return null;
         const rect = viewer.canvas.getBoundingClientRect();
-        const h = f.kind === 'box' ? f.size.z : f.kind === 'sphere' ? f.diameter : f.height;
+        const h = featureHeight(f);
         const p = viewer.project({ x: f.position.x, y: f.position.y, z: f.position.z + h / 2 });
         return { x: rect.left + p.x, y: rect.top + p.y };
       },
@@ -232,12 +244,24 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
 
   // --- Actions ---------------------------------------------------------------------
 
-  const add = (kind: FeatureKind) => {
+  const add = (kind: TrayKind) => {
     track(`add ${kind}`);
     const r = addShape(tree, kind, unit);
     reveal.current = r.id;
     change(r.tree);
     setSelectedId(r.id);
+    setFocusId(kind === 'text' ? r.id : null);
+  };
+  const openDrawing = () => {
+    track('open draw');
+    setSelectedId(null);
+    setDrawing({ createdId: null });
+  };
+  const closeDrawing = (select: string | null) => {
+    track('close draw');
+    writeDrawingFlag(null);
+    setDrawing(null);
+    setSelectedId(select);
   };
   const onStep = (key: SizeKey, dir: 1 | -1) => {
     if (!selected) return;
@@ -262,6 +286,24 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
   const goHome = () => {
     void closeBuild(editor).finally(onHome);
   };
+
+  if (drawing) {
+    return (
+      <DrawMode
+        projectId={ed.project.id}
+        buildName={ed.project.name}
+        tree={tree}
+        unit={unit}
+        engine={engine}
+        initialCreatedId={drawing.createdId}
+        canUndo={ed.canUndo}
+        change={change}
+        undo={() => editor.undo()}
+        onRetry={() => client.retry()}
+        onExit={closeDrawing}
+      />
+    );
+  }
 
   const showBadge = issues !== null && !(check.status === 'done' && check.analysis.empty);
 
@@ -319,7 +361,7 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
       </header>
 
       <div class="ws-body">
-        <Tray onAdd={add} />
+        <Tray onAdd={add} onDraw={openDrawing} drawingInProgress={tree.draft !== undefined} />
 
         <div class="ws-stage">
           <ModelView
@@ -402,6 +444,10 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
           onColor={(c) => selected && change(setColor(tree, selected.id, c))}
           onCopy={onCopy}
           onRemove={onRemove}
+          onText={(word) =>
+            selected && change(setText(tree, selected.id, word), `text-${selected.id}`)
+          }
+          focusId={focusId}
         />
       </div>
 
