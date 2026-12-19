@@ -3,25 +3,37 @@ import { CubeLogo, GearIcon } from './components/Icons';
 import { ModeSwitch } from './components/ModeSwitch';
 import { SettingsPanel } from './components/SettingsPanel';
 import { track } from './log/breadcrumbs';
-import { appName, loadSettings, saveSettings, type Mode, type Unit } from './state/settings';
+import {
+  appName,
+  loadSettings,
+  saveSettings,
+  type Mode,
+  type Settings,
+  type Unit,
+} from './state/settings';
 
 export function App() {
   const [settings, setSettings] = useState(loadSettings);
   const [showSettings, setShowSettings] = useState(false);
 
   useEffect(() => {
-    saveSettings(settings);
     document.documentElement.dataset.mode = settings.mode;
     document.title = appName(settings.mode);
   }, [settings]);
 
+  // Save to the device right away, inside the tap itself. Waiting for the screen to
+  // redraw first could lose the change if the app is closed or reloaded just after.
+  const update = (next: Settings) => {
+    saveSettings(next);
+    setSettings(next);
+  };
   const setMode = (mode: Mode) => {
     track(`mode: ${mode}`);
-    setSettings((s) => ({ ...s, mode }));
+    update({ ...settings, mode });
   };
   const setUnit = (unit: Unit) => {
     track(`unit: ${unit}`);
-    setSettings((s) => ({ ...s, unit }));
+    update({ ...settings, unit });
   };
 
   return (

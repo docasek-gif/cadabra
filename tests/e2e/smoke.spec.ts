@@ -79,10 +79,26 @@ test('unit setting persists after reload', async ({ page }) => {
     'true',
   );
   await page.getByRole('button', { name: 'mm', exact: true }).click();
+  // Reload only once the setting is really in storage (no fixed delay).
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('cadabra.settings.v1')))
+    .toContain('"unit":"mm"');
   await page.reload();
   await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.getByRole('button', { name: 'mm', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
+});
+
+test('a setting is saved the instant it is tapped', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  // Tap and read storage in the same instant: nothing is allowed to be pending.
+  const saved = await page.evaluate(() => {
+    const mm = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'mm');
+    mm?.click();
+    return localStorage.getItem('cadabra.settings.v1');
+  });
+  expect(saved).toContain('"unit":"mm"');
 });
