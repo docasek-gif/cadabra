@@ -5,9 +5,9 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 ## Current milestone
 
-**Milestones 1–4: complete** (tags `m2-done`, `m3-done`, `m4-done`; merged to `main` locally, NOT pushed).
-**Milestone 5 (Printing): implemented on branch `milestone-5-printing`, awaiting the coordinator's verification** (merge to `main` + tag `m5-done` not done yet). The real print on the P1S is still for the owner.
-M4 gate re-run by the coordinator: lint, typecheck, prettier, 139 unit tests, build, and 5/5 full e2e runs (68/68) green.
+**Milestones 1–5: complete** (tags `m2-done` … `m5-done`; merged to `main` locally, NOT pushed). The real print on the P1S (M5's check) is still for the owner.
+**Next: Milestone 6 (3D letters and draw-and-pull-up)** on branch `milestone-6-letters-draw`, built by a `sonnet` subagent told to take extra care.
+Coordinator's gate re-runs: M4 — 139 unit, 5/5 e2e runs (68/68); M5 — 191 unit, 4/4 e2e runs (82/82); lint, typecheck, prettier, build green both times.
 The owner is away and asked Claude to work through the milestones alone, one branch per
 milestone, merging to `main` and tagging `mN-done` only when unit + Playwright tests and the
 build pass. **Do not push until the owner says so.** Rules for working alone: if something
