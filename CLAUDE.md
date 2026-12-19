@@ -5,7 +5,7 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 ## Current milestone
 
-**Milestone 1 (Setup): complete.** Not yet pushed to GitHub. Milestone 2 (engine core) has NOT started: it needs the owner's go-ahead and approval to add replicad and replicad-opencascadejs.
+**Milestone 1 (Setup): complete. Milestone 2 (Engine core): complete**, on branch `milestone-2-engine` (not merged, not pushed). Milestone 3 (saving and undo) has NOT started: it needs the owner's go-ahead.
 
 ## Rules
 
@@ -28,6 +28,23 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 - Hosting: GitHub Pages via `.github/workflows/deploy.yml` (tests, then deploy on push to main). Repo: https://github.com/docasek-gif/cadabra
 - Dev-only extras added with the tooling: `@eslint/js`, `globals`, `typescript-eslint`, `eslint-config-prettier`.
 
+### Engine (Milestone 2)
+
+- Runtime deps: `replicad`, `replicad-opencascadejs` (single-threaded build; the multi-threaded one needs headers GitHub Pages can't send), `three`. Dev: `@types/three`.
+- Feature tree (`src/model/featureTree.ts`): plain JSON `{ version: 1, features }`, shared by kid and teen mode. Kinds: box, cylinder, sphere, cone; each has `mode: 'solid' | 'hole'` and `position` = **center of the shape's bottom**. **Z is up.**
+- **All lengths stored in mm.** Inches are display only (`src/model/units.ts`: kid "2 ¾ in", teen "0.875 in", quarter-inch snapping).
+- **Combine rule (owner's choice): all solids are joined, then every hole cuts all of them, regardless of order** (Tinkercad-like). Teen mode's ordered extrude/cut (Milestone 8) will be separate feature kinds.
+- `validate.ts` checks every number before the kernel sees it (0.1 mm–2000 mm sizes, positions within 10 m, damaged data). Errors are `{ featureId, code, message, detail? }`: `message` is child-safe, `detail` is technical and only for the log.
+- `src/engine/core.ts` `buildTree()` never throws; it is pure (no DOM/worker) so Node tests run the real WASM kernel. Shapes are built one at a time so a kernel failure names its feature. An empty result (all cut away, or no solids) is a normal empty model, not an error. Free every OpenCascade object (`.delete()`); fuse/cut do not free their inputs, `translate` does.
+- Kernel quirks found: no cone primitive in this OCCT build (cones are a revolved profile); zero-size cylinders/spheres "build" with zero volume (so every shape must have volume > 0); a bounding box of an empty shape throws; kernel exceptions are `WebAssembly.Exception`, readable via `oc.getExceptionMessage`.
+- Last good model: `src/engine/lastGood.ts`; a failed rebuild never replaces what's shown.
+- Worker (`engine.worker.ts`) + client (`client.ts`): newest tree wins; a build that crashes/hangs (30 s) the worker gets a fresh worker and is reported as failed, keeping the last good model; only an engine that can't start shows "Something went wrong" + Try again. Engine problems are logged with kind `engine`.
+- **The worker downloads the .wasm itself via the loader's `instantiateWasm` hook with `cache: 'no-store'`.** Otherwise it collides with the service worker precaching the same file (`net::ERR_CACHE_WRITE_FAILURE`), which kills offline support. This loader ignores `wasmBinary` despite its types.
+- Workbox precaches `.wasm` (`maximumFileSizeToCacheInBytes` 30 MB). The home screen never loads Three.js or the engine; the 3D view and `?dev` page are a separate chunk.
+- 3D view (`src/view/Viewer.ts`): Z-up, OrbitControls (mouse + touch), grid 1 in / 10 mm, ground patch at the model's bottom, renders on demand only.
+- `?dev` page (`src/dev/DevPage.tsx`) is temporary; `window.__cadabraDev` exposes `countModelPixels()` and `snapshot()` for the Playwright tests.
+- Measured on this PC: engine 22.9 MB raw / 7.3 MB gzip; engine start ~0.8 s locally; pencil cup build ~140 ms cold, 15–26 ms warm; WASM memory 100 MB and flat (200-rebuild stress test checks it).
+
 ## Commands
 
 - `npm run dev`: dev server (no service worker)
@@ -41,4 +58,4 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 ## Layout
 
-`src/App.tsx` home screen; `src/components/` UI; `src/state/settings.ts`; `src/log/` error log, breadcrumbs, export; `tests/unit`, `tests/e2e`.
+`src/App.tsx` home screen; `src/components/` UI; `src/state/settings.ts`; `src/log/` error log, breadcrumbs, export; `src/model/` feature tree, units, validation, samples; `src/engine/` kernel core, worker, client; `src/view/` Three.js view; `src/dev/` temporary `?dev` page; `tests/unit` (engine tests use `// @vitest-environment node`), `tests/e2e`.

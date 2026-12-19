@@ -6,7 +6,11 @@ Installs like an app and works fully offline. No accounts, no ads, no tracking, 
 - **Cadabra**: kid mode, ages 7-10
 - **Cadabra Teen**: preteens and young teens
 
-Status: Milestone 1 (setup) complete. There are no CAD features yet. See [docs/SPEC.md](docs/SPEC.md) for the plan.
+Status: Milestone 2 (engine core) complete. The CAD engine works, but there is no kid or teen workspace yet. See [docs/SPEC.md](docs/SPEC.md) for the plan.
+
+### Engine test page
+
+Add `?dev` to the address (for example `http://localhost:4173/?dev`) to open a temporary page that adds shapes and holes, builds a pencil cup, and shows the 3D model. Drag to turn it, scroll or pinch to zoom, right-drag or two-finger drag to slide.
 
 ## Try it
 
@@ -28,8 +32,8 @@ npx playwright install chromium webkit   # once, for the browser tests
 npm run dev          # develop
 npm run build        # production build into dist/
 npm run preview      # serve the build to test install and offline
-npm test             # unit tests
-npm run test:e2e     # browser smoke tests (Chromium and WebKit)
+npm test             # unit tests, including the real CAD engine in Node
+npm run test:e2e     # browser tests (Chromium and WebKit)
 ```
 
 Pushing to `main` runs the tests and deploys to GitHub Pages.
@@ -41,3 +45,4 @@ Errors are saved only on the device. A grown-up can open Settings and tap **Expo
 ## License
 
 MIT. The Fredoka font is under the SIL Open Font License (see `public/fonts/OFL.txt`).
+The CAD engine uses [replicad](https://replicad.xyz) (MIT) and OpenCascade (LGPL 2.1, shipped unmodified as a separate file from `replicad-opencascadejs`); the 3D view uses [Three.js](https://threejs.org) (MIT).
