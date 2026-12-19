@@ -3,7 +3,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import opencascade from 'replicad-opencascadejs';
 import { setOC } from 'replicad';
-import { buildTree } from '../../src/engine/core';
+import { buildTree, heapBytes } from '../../src/engine/core';
 import { analyzeTree, exportTree, type ExportFormat } from '../../src/engine/printCore';
 import {
   box,
@@ -182,7 +182,7 @@ describe('export, with the real kernel', () => {
     expect(b.max[2]).toBeCloseTo(101.6, 2);
     expect(b.center[0]).toBeCloseTo(128, 2);
     expect(b.center[1]).toBeCloseTo(128, 2);
-    expect(b.max[0] - b.min[0]).toBeCloseTo(76.2, 1);
+    expect(b.max[0]! - b.min[0]!).toBeCloseTo(76.2, 1);
     expect(edgeCheck(mesh)).toMatchObject({ open: 0, overused: 0 });
     expect(Math.abs(volume(mesh) - pencilCupVolume()) / pencilCupVolume()).toBeLessThan(0.002);
   });
@@ -253,13 +253,13 @@ describe('export, with the real kernel', () => {
   });
 
   it('exporting does not leak kernel memory', () => {
-    // Not a precise measure; just make sure repeated exports do not run away.
+    // The kernel's memory only grows when something is not freed.
     for (let i = 0; i < 3; i++) file(pencilCup(), 'stl');
-    const before = process.memoryUsage().rss;
+    const before = heapBytes();
     for (let i = 0; i < 30; i++) {
       file(pencilCup(), i % 2 ? 'stl' : '3mf');
       analyzeTree(pencilCup(), BED);
     }
-    expect(process.memoryUsage().rss - before).toBeLessThan(300 * 1024 * 1024);
+    expect(heapBytes() - before).toBeLessThan(20 * 1024 * 1024);
   });
 });

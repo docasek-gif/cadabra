@@ -1,7 +1,7 @@
 // Screenshots of each screen, saved into docs/screenshots/ (npm run screens).
 // Not part of the normal test run, so ordinary runs never rewrite the images.
 import { expect, test } from '@playwright/test';
-import { box, emptyTree } from '../../src/model/featureTree';
+import { box, emptyTree, sphere } from '../../src/model/featureTree';
 import { pencilCup } from '../../src/model/samples';
 import { newProject, projectToFile } from '../../src/project/project';
 
@@ -95,4 +95,57 @@ test('M4 settings and About', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.getByTestId('about')).toBeVisible();
   await page.screenshot(shot('m4-settings-about'));
+});
+
+// ---- Milestone 5: printing ----
+
+async function openPencilCup(page: import('@playwright/test').Page) {
+  await page.goto('./');
+  await openFile(page, 'Pencil cup', pencilCup());
+  await expect(page.getByTestId('badge-ready')).toBeVisible({ timeout: 90_000 });
+  await page.getByRole('button', { name: 'Reset view', exact: true }).click();
+  await page.waitForTimeout(500);
+}
+
+test('M5 workspace: Ready to print badge', async ({ page }) => {
+  await openPencilCup(page);
+  await page.screenshot(shot('m5-workspace-ready'));
+});
+
+test('M5 print screen: good model', async ({ page }) => {
+  await openPencilCup(page);
+  await page.getByTestId('print-button').click();
+  await expect(page.getByTestId('print-ready')).toBeVisible();
+  await page.screenshot(shot('m5-print-good'));
+});
+
+test('M5 workspace and print screen: floating ball warning', async ({ page }) => {
+  await page.goto('./');
+  await openFile(page, 'Floating ball', {
+    version: 1,
+    features: [
+      box({ id: 'base', name: 'Base', size: { x: 50.8, y: 50.8, z: 12.7 } }),
+      sphere({
+        id: 'ball',
+        name: 'Ball',
+        diameter: 25.4,
+        color: 'orange',
+        position: { x: 0, y: 0, z: 50.8 },
+      }),
+    ],
+  });
+  await expect(page.getByTestId('badge-warn')).toBeVisible({ timeout: 90_000 });
+  await page.getByRole('button', { name: 'Reset view', exact: true }).click();
+  await page.waitForTimeout(500);
+  await page.screenshot(shot('m5-workspace-warning'));
+  await page.getByTestId('print-button').click();
+  await expect(page.getByTestId('print-issue')).toBeVisible();
+  await page.screenshot(shot('m5-print-warning'));
+});
+
+test('M5 settings: printer', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByTestId('printer-bambu-p1s')).toBeVisible();
+  await page.screenshot(shot('m5-settings-printer'));
 });

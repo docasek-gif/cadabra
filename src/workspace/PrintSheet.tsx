@@ -74,24 +74,40 @@ function PlatePreview({ printer, preview }: { printer: PrinterPreset; preview: T
       ctx.lineTo(sx(bx), sy(g));
       ctx.stroke();
     }
-    // The model: every triangle seen from above, in one color.
+    // The model seen from above: only the faces that look up, lowest first, and the
+    // higher they are the lighter they are, so a cup's hollow shows.
     if (preview && v) {
       const t = preview.triangles;
-      ctx.fillStyle = '#3cc48d';
-      ctx.strokeStyle = '#3cc48d';
-      ctx.lineWidth = 0.6;
-      ctx.beginPath();
+      const ups: { i: number; z: number }[] = [];
+      let maxZ = 0;
       for (let i = 0; i < t.length; i += 3) {
         const a = t[i]! * 3,
           b = t[i + 1]! * 3,
           d = t[i + 2]! * 3;
+        const nz =
+          (v[b]! - v[a]!) * (v[d + 1]! - v[a + 1]!) - (v[b + 1]! - v[a + 1]!) * (v[d]! - v[a]!);
+        if (nz <= 0) continue;
+        const z = (v[a + 2]! + v[b + 2]! + v[d + 2]!) / 3;
+        maxZ = Math.max(maxZ, z);
+        ups.push({ i, z });
+      }
+      ups.sort((p, q) => p.z - q.z);
+      ctx.lineWidth = 0.6;
+      for (const { i, z } of ups) {
+        const a = t[i]! * 3,
+          b = t[i + 1]! * 3,
+          d = t[i + 2]! * 3;
+        const color = `hsl(156 52% ${34 + 24 * (maxZ > 0 ? z / maxZ : 1)}%)`;
+        ctx.fillStyle = color;
+        ctx.strokeStyle = color;
+        ctx.beginPath();
         ctx.moveTo(sx(v[a]!), sy(v[a + 1]!));
         ctx.lineTo(sx(v[b]!), sy(v[b + 1]!));
         ctx.lineTo(sx(v[d]!), sy(v[d + 1]!));
         ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
       }
-      ctx.fill();
-      ctx.stroke();
     }
   }, [printer, preview]);
   return (

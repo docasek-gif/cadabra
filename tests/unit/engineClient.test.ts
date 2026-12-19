@@ -206,4 +206,81 @@ describe('engine client', () => {
     current().finish(ok(1));
     expect(seen).toEqual(['ready', 'building', 'ready']);
   });
+
+  describe('printing jobs', () => {
+    const bed = { x: 256, y: 256, z: 256 };
+    const analysis = { ok: true as const, analysis: {} as never, preview: {} as never };
+
+    it('waits for the engine, then sends the job and hands back the answer', async () => {
+      const p = client.check(tree(), bed);
+      expect(current().sent).toHaveLength(0);
+      current().ready();
+      expect(current().sent[0]).toMatchObject({ type: 'check' });
+      current().reply({ type: 'checked', id: current().sent[0]!.id, result: analysis });
+      await expect(p).resolves.toBe(analysis);
+    });
+
+    it('an export answer reaches the caller', async () => {
+      current().ready();
+      const p = client.exportFile(tree(), bed, 'stl', 'Cup');
+      expect(current().sent[0]).toMatchObject({ type: 'export', format: 'stl', title: 'Cup' });
+      const result = {
+        ok: true as const,
+        format: 'stl' as const,
+        bytes: new Uint8Array(3),
+        triangleCount: 1,
+      };
+      current().reply({ type: 'exported', id: current().sent[0]!.id, result });
+      await expect(p).resolves.toBe(result);
+    });
+
+    it('a crash during a job rejects it, restarts the engine, keeps the model, never shows the error screen', async () => {
+      current().ready();
+      client.build(tree());
+      current().finish(ok(42));
+      const p = client.exportFile(tree(), bed, 'stl', 'Cup');
+      const caught = p.catch((e: Error) => e);
+      const first = current();
+      first.crash('wasm trap');
+      expect(await caught).toBeInstanceOf(Error);
+      expect(workers).toHaveLength(2);
+      expect(first.terminated).toBe(true);
+      expect(client.snapshot.status).toBe('loading');
+      expect(client.snapshot.model?.volume).toBe(42);
+      expect(logs.length).toBeGreaterThan(0);
+      current().ready();
+      expect(client.snapshot.status).toBe('ready');
+    });
+
+    it('a job that hangs is given up on after the timeout', async () => {
+      current().ready();
+      const caught = client.check(tree(), bed).catch((e: Error) => e);
+      vi.advanceTimersByTime(60_001);
+      expect(await caught).toBeInstanceOf(Error);
+      expect(workers).toHaveLength(2);
+    });
+
+    it('jobs waiting for an engine that cannot start are rejected', async () => {
+      const caught = client.check(tree(), bed).catch((e: Error) => e);
+      current().reply({ type: 'init-failed', detail: 'no wasm' });
+      expect(await caught).toBeInstanceOf(Error);
+      expect(client.snapshot.status).toBe('error');
+    });
+
+    it('kernel failures inside a job are written to the local log', async () => {
+      current().ready();
+      const p = client.exportFile(tree(), bed, '3mf', 'Cup');
+      current().reply({
+        type: 'exported',
+        id: current().sent[0]!.id,
+        result: {
+          ok: false,
+          empty: false,
+          errors: [{ featureId: '', code: 'kernel-failed', message: 'm', detail: 'oc said no' }],
+        },
+      });
+      await p;
+      expect(String(logs[0])).toContain('oc said no');
+    });
+  });
 });
