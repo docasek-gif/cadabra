@@ -140,7 +140,7 @@ function combine(
   return acc;
 }
 
-function isEmpty(shape: Shape3D): boolean {
+export function isEmpty(shape: Shape3D): boolean {
   return shape.faces.length === 0;
 }
 
@@ -176,13 +176,19 @@ function toModel(shape: Shape3D | null, started: number): BuiltModel {
   };
 }
 
-function isError(v: unknown): v is FeatureError {
+export function isError(v: unknown): v is FeatureError {
   return typeof v === 'object' && v !== null && 'code' in v && 'featureId' in v;
 }
 
-/** Feature tree in, model or a list of problems out. Never throws. */
-export function buildTree(tree: FeatureTree): BuildResult {
-  const started = performance.now();
+export type ShapeResult =
+  | { ok: true; shape: Shape3D | null } // null = nothing to show
+  | { ok: false; errors: FeatureError[] };
+
+/**
+ * The joined-and-cut kernel shape for a tree. Never throws. The caller owns the shape
+ * and must `.delete()` it.
+ */
+export function buildShape(tree: FeatureTree): ShapeResult {
   const invalid = validateTree(tree);
   if (invalid.length > 0) return { ok: false, errors: invalid };
 
@@ -205,7 +211,7 @@ export function buildTree(tree: FeatureTree): BuildResult {
     const [first, ...rest] = solids;
     if (!first) {
       freeAll();
-      return { ok: true, model: toModel(null, started) };
+      return { ok: true, shape: null };
     }
 
     // `combine` frees each step's in-between result; the pieces are freed here.
@@ -217,12 +223,7 @@ export function buildTree(tree: FeatureTree): BuildResult {
     const result = combine(joined, holes, 'cut');
     freeAll();
     if (isError(result)) return { ok: false, errors: [result] };
-
-    try {
-      return { ok: true, model: toModel(result, started) };
-    } finally {
-      result.delete();
-    }
+    return { ok: true, shape: result };
   } catch (e) {
     // Something unexpected: still never crash, and keep the details for the log.
     freeAll();
@@ -237,5 +238,29 @@ export function buildTree(tree: FeatureTree): BuildResult {
         },
       ],
     };
+  }
+}
+
+/** Feature tree in, model or a list of problems out. Never throws. */
+export function buildTree(tree: FeatureTree): BuildResult {
+  const started = performance.now();
+  const built = buildShape(tree);
+  if (!built.ok) return built;
+  try {
+    return { ok: true, model: toModel(built.shape, started) };
+  } catch (e) {
+    return {
+      ok: false,
+      errors: [
+        {
+          featureId: '',
+          code: 'kernel-failed',
+          message: MESSAGES['kernel-failed'],
+          detail: describeKernelError(e),
+        },
+      ],
+    };
+  } finally {
+    built.shape?.delete();
   }
 }

@@ -1,10 +1,25 @@
 // Messages between the screen (main thread) and the engine worker.
 import type { FeatureTree } from '../model/featureTree';
+import type { BedVolume } from '../print/mesh';
 import type { BuildResult } from './core';
+import type { AnalyzeResult, ExportFormat, ExportResult } from './printCore';
 
-export type ToWorker = { type: 'build'; id: number; tree: FeatureTree };
+export type ToWorker =
+  | { type: 'build'; id: number; tree: FeatureTree }
+  // Printing: measure a build for the printability check, or make an STL / 3MF file.
+  | { type: 'check'; id: number; tree: FeatureTree; bed: BedVolume }
+  | {
+      type: 'export';
+      id: number;
+      tree: FeatureTree;
+      bed: BedVolume;
+      format: ExportFormat;
+      title: string;
+    };
 
 export type FromWorker =
   | { type: 'ready'; initMs: number; heapBytes: number }
   | { type: 'init-failed'; detail: string }
-  | { type: 'built'; id: number; result: BuildResult; heapBytes: number };
+  | { type: 'built'; id: number; result: BuildResult; heapBytes: number }
+  | { type: 'checked'; id: number; result: AnalyzeResult }
+  | { type: 'exported'; id: number; result: ExportResult };

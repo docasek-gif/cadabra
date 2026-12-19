@@ -10,6 +10,8 @@ import { track } from '../log/breadcrumbs';
 import type { FeatureTree } from '../model/featureTree';
 import { MESSAGES, type FeatureError } from '../model/validate';
 import { applyResult, initialState, type EngineState } from './lastGood';
+import type { BedVolume } from '../print/mesh';
+import type { AnalyzeResult, ExportFormat, ExportResult } from './printCore';
 import type { FromWorker, ToWorker } from './protocol';
 
 export type EngineStatus = 'loading' | 'ready' | 'building' | 'error';
@@ -38,6 +40,8 @@ export interface EngineClientOptions {
   /** The first start downloads the engine, which can be slow on school Wi-Fi. */
   initTimeoutMs?: number;
   buildTimeoutMs?: number;
+  /** Printing jobs (check, export) give up after this long. */
+  auxTimeoutMs?: number;
   log?: (reason: unknown) => void;
 }
 
@@ -50,10 +54,20 @@ export function createEngineWorker(): WorkerLike {
 
 const defaultLog = (reason: unknown) => void recordError('engine', reason);
 
+/** A printing job (check or export) waiting for, or running in, the worker. */
+interface AuxJob {
+  msg: ToWorker;
+  sent: boolean;
+  resolve: (r: never) => void;
+  reject: (e: Error) => void;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
 export class EngineClient {
   private readonly createWorker: () => WorkerLike;
   private readonly initTimeoutMs: number;
   private readonly buildTimeoutMs: number;
+  private readonly auxTimeoutMs: number;
   private readonly log: (reason: unknown) => void;
 
   private worker: WorkerLike | null = null;
@@ -63,11 +77,13 @@ export class EngineClient {
   private inFlight: { id: number; tree: FeatureTree } | null = null;
   private pending: FeatureTree | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private aux = new Map<number, AuxJob>();
 
   constructor(opts: EngineClientOptions = {}) {
     this.createWorker = opts.createWorker ?? createEngineWorker;
     this.initTimeoutMs = opts.initTimeoutMs ?? 120_000;
     this.buildTimeoutMs = opts.buildTimeoutMs ?? 30_000;
+    this.auxTimeoutMs = opts.auxTimeoutMs ?? 60_000;
     this.log = opts.log ?? defaultLog;
     this.snap = {
       ...initialState(),
@@ -94,6 +110,33 @@ export class EngineClient {
     this.pump();
   }
 
+  /**
+   * Measure a build for the printability check. Runs in the worker, after any build in
+   * progress. Rejects (never hangs) if the engine fails; the screen keeps working.
+   */
+  check(tree: FeatureTree, bed: BedVolume): Promise<AnalyzeResult> {
+    return this.request<AnalyzeResult>((id) => ({ type: 'check', id, tree, bed })).then((r) =>
+      this.logFailure(r),
+    );
+  }
+
+  /** Make the bytes of an STL or 3MF file. Rejects if the engine fails. */
+  exportFile(
+    tree: FeatureTree,
+    bed: BedVolume,
+    format: ExportFormat,
+    title: string,
+  ): Promise<ExportResult> {
+    return this.request<ExportResult>((id) => ({
+      type: 'export',
+      id,
+      tree,
+      bed,
+      format,
+      title,
+    })).then((r) => this.logFailure(r));
+  }
+
   /** "Try again" after the engine failed to start. */
   retry(): void {
     if (this.snap.status !== 'error') return;
@@ -102,11 +145,80 @@ export class EngineClient {
   }
 
   dispose(): void {
+    this.rejectAux(new Error('engine closed'), false);
     this.stopWorker();
     this.listeners.clear();
   }
 
   // ---------------------------------------------------------------------------
+
+  /** Kernel failures in a printing job go to the local log, like failed builds. */
+  private logFailure<T extends { ok: boolean }>(r: T): T {
+    const errors = (r as unknown as { errors?: FeatureError[] }).errors ?? [];
+    for (const err of r.ok ? [] : errors) {
+      if (err.code === 'kernel-failed') this.log(new Error(`kernel failed: ${err.detail}`));
+    }
+    return r;
+  }
+
+  private request<T>(make: (id: number) => ToWorker): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const id = this.nextId++;
+      this.aux.set(id, {
+        msg: make(id),
+        sent: false,
+        resolve: resolve as (r: never) => void,
+        reject,
+        timer: null,
+      });
+      this.flushAux();
+    });
+  }
+
+  /** Send waiting printing jobs once the engine is up. */
+  private flushAux() {
+    const w = this.worker;
+    if (!w || (this.snap.status !== 'ready' && this.snap.status !== 'building')) return;
+    for (const [id, job] of this.aux) {
+      if (job.sent) continue;
+      job.sent = true;
+      try {
+        w.postMessage(job.msg);
+      } catch (e) {
+        this.aux.delete(id);
+        job.reject(e instanceof Error ? e : new Error(String(e)));
+        continue;
+      }
+      job.timer = setTimeout(
+        () => this.onAuxTimeout(w, `${job.msg.type} took longer than ${this.auxTimeoutMs} ms`),
+        this.auxTimeoutMs,
+      );
+    }
+  }
+
+  /** Fail printing jobs. `onlySent`: keep the ones that are still waiting to be sent. */
+  private rejectAux(reason: Error, onlySent: boolean) {
+    for (const [id, job] of [...this.aux]) {
+      if (onlySent && !job.sent) continue;
+      if (job.timer !== null) clearTimeout(job.timer);
+      this.aux.delete(id);
+      job.reject(reason);
+    }
+  }
+
+  private finishAux(id: number, result: unknown): boolean {
+    const job = this.aux.get(id);
+    if (!job) return false;
+    if (job.timer !== null) clearTimeout(job.timer);
+    this.aux.delete(id);
+    job.resolve(result as never);
+    return true;
+  }
+
+  private onAuxTimeout(w: WorkerLike, detail: string) {
+    if (w !== this.worker) return;
+    this.onCrash(w, detail);
+  }
 
   private set(patch: Partial<EngineSnapshot>) {
     this.snap = { ...this.snap, ...patch };
@@ -160,9 +272,14 @@ export class EngineClient {
         this.clearTimer();
         this.set({ status: 'ready', initMs: msg.initMs, heapBytes: msg.heapBytes });
         this.pump();
+        this.flushAux();
         return;
       case 'init-failed':
         this.startFailed(new Error(`engine failed to start: ${msg.detail}`));
+        return;
+      case 'checked':
+      case 'exported':
+        this.finishAux(msg.id, msg.result);
         return;
       case 'built': {
         if (!this.inFlight || msg.id !== this.inFlight.id) return;
@@ -213,6 +330,16 @@ export class EngineClient {
     if (w !== this.worker) return;
     const job = this.inFlight;
     this.inFlight = null;
+    // Printing jobs that were running die with the worker; the screen just shows a message.
+    const hadAux = [...this.aux.values()].some((j) => j.sent);
+    if (hadAux) {
+      this.log(new Error(`engine crashed during a printing job: ${detail}`));
+      this.rejectAux(new Error('engine crashed'), true);
+    }
+    if (!job && hadAux) {
+      this.start(); // a fresh worker; the model on screen is untouched
+      return;
+    }
     if (job)
       this.buildFailed(job.tree, new Error(`engine crashed while building: ${detail}`), true);
     else this.startFailed(new Error(`engine crashed: ${detail}`));
@@ -238,6 +365,7 @@ export class EngineClient {
 
   private startFailed(reason: unknown) {
     this.stopWorker();
+    this.rejectAux(new Error('engine could not start'), false);
     if (this.inFlight) {
       // Build it again after "Try again", unless something newer is waiting.
       this.pending ??= this.inFlight.tree;
