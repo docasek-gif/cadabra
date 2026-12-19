@@ -1,25 +1,48 @@
+import { lazy, Suspense } from 'preact/compat';
 import { useEffect, useState } from 'preact/hooks';
-import { CubeLogo, GearIcon } from './components/Icons';
-import { ModeSwitch } from './components/ModeSwitch';
+import { CubeLogo } from './components/Icons';
 import { SettingsPanel } from './components/SettingsPanel';
+import { Home } from './home/Home';
 import { track } from './log/breadcrumbs';
+import type { ProjectEditor } from './project/editor';
+import { openBuild, reopenLastBuild, startImportedBuild, startNewBuild } from './project/launch';
 import {
-  appName,
   loadSettings,
   saveSettings,
+  appName,
   type Mode,
   type Settings,
   type Unit,
 } from './state/settings';
 
+// The workspace holds the 3D view and the CAD engine, so it loads only when a build opens.
+const loadWorkspace = () => import('./workspace/Workspace');
+const Workspace = lazy(loadWorkspace);
+
 export function App() {
   const [settings, setSettings] = useState(loadSettings);
   const [showSettings, setShowSettings] = useState(false);
+  // undefined = still checking where the child left off; null = home screen.
+  const [editor, setEditor] = useState<ProjectEditor | null | undefined>(undefined);
 
   useEffect(() => {
     document.documentElement.dataset.mode = settings.mode;
     document.title = appName(settings.mode);
   }, [settings]);
+
+  // At launch: reopen the build that was open last time (crash recovery), else home.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const e = await reopenLastBuild();
+      if (e) void loadWorkspace(); // start fetching the workspace right away
+      if (cancelled) void e?.close();
+      else setEditor(e);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Save to the device right away, inside the tap itself. Waiting for the screen to
   // redraw first could lose the change if the app is closed or reloaded just after.
@@ -36,33 +59,55 @@ export function App() {
     update({ ...settings, unit });
   };
 
+  const show = (e: ProjectEditor | null) => {
+    if (e) void loadWorkspace();
+    setEditor(e);
+  };
+
+  if (editor === undefined) {
+    return (
+      <main class="splash" aria-label="Starting">
+        <CubeLogo />
+      </main>
+    );
+  }
+
+  if (editor) {
+    return (
+      <Suspense
+        fallback={
+          <main class="splash" aria-label="Opening your build">
+            <CubeLogo />
+          </main>
+        }
+      >
+        <Workspace
+          key={editor.project.id}
+          editor={editor}
+          unit={settings.unit}
+          onHome={() => setEditor(null)}
+        />
+      </Suspense>
+    );
+  }
+
   return (
-    <main class="home">
-      <header class="top">
-        <div class="brand">
-          <CubeLogo />
-          <h1 data-testid="app-name">{appName(settings.mode)}</h1>
-        </div>
-        <div class="controls">
-          <ModeSwitch mode={settings.mode} onChange={setMode} />
-          <button
-            type="button"
-            class="icon-btn"
-            aria-label="Settings"
-            onClick={() => {
-              track('open settings');
-              setShowSettings(true);
-            }}
-          >
-            <GearIcon />
-          </button>
-        </div>
-      </header>
-
-      <section class="placeholder">
-        <p>Coming soon</p>
-      </section>
-
+    <>
+      <Home
+        mode={settings.mode}
+        onMode={setMode}
+        onSettings={() => {
+          track('open settings');
+          setShowSettings(true);
+        }}
+        onNew={() => show(startNewBuild())}
+        onOpenBuild={async (id) => {
+          const e = await openBuild(id);
+          if (e) show(e);
+          return e !== null;
+        }}
+        onOpenProject={(p) => show(startImportedBuild(p))}
+      />
       {showSettings && (
         <SettingsPanel
           unit={settings.unit}
@@ -73,6 +118,6 @@ export function App() {
           }}
         />
       )}
-    </main>
+    </>
   );
 }

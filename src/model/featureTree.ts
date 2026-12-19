@@ -13,6 +13,8 @@ export type SolidOrHole = 'solid' | 'hole';
 interface FeatureBase {
   id: string;
   name?: string;
+  /** A color id from colors.ts. Missing or unknown = the default color. */
+  color?: string;
   mode: SolidOrHole;
   position: Vec3;
 }
@@ -70,6 +72,7 @@ function base(opts: Partial<FeatureBase>): FeatureBase {
   return {
     id: opts.id ?? newId(),
     ...(opts.name === undefined ? {} : { name: opts.name }),
+    ...(opts.color === undefined ? {} : { color: opts.color }),
     mode: opts.mode ?? 'solid',
     position: { ...(opts.position ?? ORIGIN) },
   };

@@ -10,21 +10,32 @@ import {
   CircleGeometry,
   Color,
   DirectionalLight,
+  DoubleSide,
+  EdgesGeometry,
   GridHelper,
+  Group,
   HemisphereLight,
   LineBasicMaterial,
+  LineDashedMaterial,
   LineSegments,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   PerspectiveCamera,
+  Raycaster,
   Scene,
+  Vector2,
   Vector3,
   WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { BuiltModel } from '../engine/core';
+import type { Bounds, BuiltModel } from '../engine/core';
+import type { FeatureTree, Vec3 } from '../model/featureTree';
+import { featureBounds } from '../model/geometry';
 import type { Unit } from '../state/settings';
+import { vertexColors } from './colorize';
+import type { Ray } from './dragMath';
+import { proxyGeometry } from './proxies';
 
 export const MODEL_COLOR = '#3cc48d'; // the kid mode "tube" green
 const EDGE_COLOR = '#1b5e45';
@@ -32,6 +43,13 @@ const BACKGROUND = '#f5f9ff';
 const GROUND_COLOR = '#cfe0f7';
 const GRID_MAJOR = '#a9c3e6';
 const GRID_MINOR = '#d5e3f5';
+const SELECT_COLOR = '#1f5fcc';
+const HOLE_COLOR = '#1f5fcc';
+
+export interface PickHit {
+  id: string;
+  point: Vec3;
+}
 
 export class Viewer {
   readonly canvas: HTMLCanvasElement;
@@ -41,7 +59,8 @@ export class Viewer {
   private readonly controls: OrbitControls;
   private readonly resize: ResizeObserver;
   private readonly modelMaterial = new MeshStandardMaterial({
-    color: MODEL_COLOR,
+    color: '#ffffff', // the real colors are per point (vertexColors)
+    vertexColors: true,
     roughness: 0.65,
     metalness: 0,
     // Pull the faces back a hair so the outline lines draw cleanly on top.
@@ -55,14 +74,23 @@ export class Viewer {
     opacity: 0.55,
   });
   private readonly light = new DirectionalLight('#ffffff', 1.6);
+  private readonly raycaster = new Raycaster();
+  private readonly pickMaterial = new MeshBasicMaterial({ visible: false, side: DoubleSide });
+  private shapes: Group | null = null;
+  private renderListeners = new Set<() => void>();
+  /** Called when a pointer goes down on the 3D view. Return true to take over the drag (no turning). */
+  pointerDownHook: ((e: PointerEvent) => boolean) | null = null;
   private modelMesh: Mesh | null = null;
   private modelEdges: LineSegments | null = null;
   private ground: Mesh | null = null;
   private grid: GridHelper | null = null;
   private unit: Unit;
   private model: BuiltModel | null = null;
+  private colorTree: FeatureTree | null = null;
+  private shapeBounds: Bounds | null = null;
   private hasFitted = false;
   private frame = 0;
+  private enableAgain: () => void = () => undefined;
 
   constructor(container: HTMLElement, unit: Unit) {
     this.unit = unit;
@@ -79,6 +107,16 @@ export class Viewer {
     this.scene.add(new HemisphereLight('#ffffff', '#b9c9de', 1.4));
     this.scene.add(this.light);
     this.scene.add(this.light.target);
+
+    // Added before the orbit controls so it runs first and can switch turning off.
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (this.pointerDownHook?.(e)) this.controls.enabled = false;
+    });
+    this.enableAgain = () => (this.controls.enabled = true);
+    const enableAgain = this.enableAgain;
+    this.canvas.addEventListener('pointerup', enableAgain);
+    this.canvas.addEventListener('pointercancel', enableAgain);
+    window.addEventListener('pointerup', enableAgain);
 
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = false; // redraw on demand only
@@ -105,15 +143,26 @@ export class Viewer {
   }
 
   /** Show a model. null clears the view. */
-  setModel(model: BuiltModel | null) {
-    if (model === this.model) return;
+  setModel(model: BuiltModel | null, colorTree: FeatureTree | null = null) {
+    if (model === this.model && colorTree === this.colorTree) return;
     this.model = model;
+    this.colorTree = colorTree;
     this.disposeModel();
 
     if (model && model.mesh.triangles.length > 0) {
       const g = new BufferGeometry();
       g.setAttribute('position', new BufferAttribute(model.mesh.vertices, 3));
       g.setAttribute('normal', new BufferAttribute(model.mesh.normals, 3));
+      g.setAttribute(
+        'color',
+        new BufferAttribute(
+          vertexColors(model.mesh.vertices, colorTree, (hex) => {
+            const c = new Color(hex);
+            return [c.r, c.g, c.b];
+          }),
+          3,
+        ),
+      );
       g.setIndex(new BufferAttribute(model.mesh.triangles, 1));
       g.computeBoundingSphere();
       this.modelMesh = new Mesh(g, this.modelMaterial);
@@ -134,8 +183,17 @@ export class Viewer {
 
   /** Point the camera at the whole model from a friendly three-quarter angle. */
   fitToModel() {
-    const b = this.model?.bounds;
-    if (!b) return;
+    const b = this.allBounds();
+    if (!b) {
+      this.camera.position.set(150, -180, 140);
+      this.camera.near = 1;
+      this.camera.far = 10_000;
+      this.camera.updateProjectionMatrix();
+      this.controls.target.set(0, 0, 20);
+      this.controls.update();
+      this.requestRender();
+      return;
+    }
     const center = new Vector3(
       (b.min[0] + b.max[0]) / 2,
       (b.min[1] + b.max[1]) / 2,
@@ -157,12 +215,185 @@ export class Viewer {
     this.requestRender();
   }
 
+  /** The model plus every shape (holes and shapes off to the side are not in the model). */
+  private allBounds(): Bounds | null {
+    const m = this.model?.bounds ?? null;
+    const s = this.shapeBounds;
+    if (!m) return s;
+    if (!s) return m;
+    return {
+      min: [
+        Math.min(m.min[0], s.min[0]),
+        Math.min(m.min[1], s.min[1]),
+        Math.min(m.min[2], s.min[2]),
+      ],
+      max: [
+        Math.max(m.max[0], s.max[0]),
+        Math.max(m.max[1], s.max[1]),
+        Math.max(m.max[2], s.max[2]),
+      ],
+    };
+  }
+
+  /** If this point is off screen (or near the edge), bring the whole build into view. */
+  ensureVisible(p: Vec3) {
+    const s = this.project(p);
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    const m = 0.08;
+    if (s.behind || s.x < w * m || s.x > w * (1 - m) || s.y < h * m || s.y > h * (1 - m)) {
+      this.fitToModel();
+    }
+  }
+
+  /** Zoom in (factor < 1) or out (factor > 1) toward the middle of the view. */
+  zoom(factor: number) {
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    const len = Math.min(8000, Math.max(15, offset.length() * factor));
+    offset.setLength(len);
+    this.camera.position.copy(this.controls.target).add(offset);
+    this.camera.far = Math.max(this.camera.far, len * 20);
+    this.camera.updateProjectionMatrix();
+    this.controls.update();
+    this.requestRender();
+  }
+
+  /** Turning the view with a finger/mouse on or off (off while a handle is dragged). */
+  setOrbitEnabled(on: boolean) {
+    this.controls.enabled = on;
+  }
+
+  /** Called after every draw (the handles follow the shapes this way). */
+  onRender(fn: () => void): () => void {
+    this.renderListeners.add(fn);
+    return () => this.renderListeners.delete(fn);
+  }
+
+  draw() {
+    this.requestRender();
+  }
+
+  /** Where a model point is on screen, in CSS pixels from the view's top-left corner. */
+  project(p: Vec3): { x: number; y: number; behind: boolean } {
+    const v = new Vector3(p.x, p.y, p.z).project(this.camera);
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, behind: v.z > 1 };
+  }
+
+  /** The line from the camera through a screen point (client coordinates). */
+  rayFromClient(clientX: number, clientY: number): Ray {
+    const r = this.canvas.getBoundingClientRect();
+    const ndc = new Vector2(
+      ((clientX - r.left) / r.width) * 2 - 1,
+      -((clientY - r.top) / r.height) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const { origin, direction } = this.raycaster.ray;
+    return {
+      origin: { x: origin.x, y: origin.y, z: origin.z },
+      dir: { x: direction.x, y: direction.y, z: direction.z },
+    };
+  }
+
+  /** Every shape under a screen point, nearest first. */
+  pickAt(clientX: number, clientY: number): PickHit[] {
+    if (!this.shapes) return [];
+    this.rayFromClient(clientX, clientY); // sets up the raycaster
+    this.scene.updateMatrixWorld();
+    const picks = this.shapes.children.filter((o) => o.userData.pick);
+    return this.raycaster
+      .intersectObjects(picks, false)
+      .map((h) => ({ id: String(h.object.userData.id), point: { ...h.point } }));
+  }
+
+  /**
+   * Stand-in shapes for every feature: used for picking, the selection outline, and
+   * to show holes (which the engine has cut away, so they have no surface of their own).
+   */
+  setShapes(tree: FeatureTree | null, selectedId: string | null) {
+    this.disposeShapes();
+    this.shapeBounds = null;
+    if (!tree) return;
+    if (tree.features.length > 0) {
+      const all = tree.features.map(featureBounds);
+      this.shapeBounds = {
+        min: [
+          Math.min(...all.map((b) => b.min.x)),
+          Math.min(...all.map((b) => b.min.y)),
+          Math.min(...all.map((b) => b.min.z)),
+        ],
+        max: [
+          Math.max(...all.map((b) => b.max.x)),
+          Math.max(...all.map((b) => b.max.y)),
+          Math.max(...all.map((b) => b.max.z)),
+        ],
+      };
+    }
+    const group = new Group();
+    for (const f of tree.features) {
+      const geo = proxyGeometry(f);
+      const selected = f.id === selectedId;
+      const pick = new Mesh(geo, this.pickMaterial);
+      pick.userData = { pick: true, id: f.id };
+      group.add(pick);
+
+      if (f.mode === 'hole') {
+        const ghost = new Mesh(
+          geo,
+          new MeshBasicMaterial({
+            color: HOLE_COLOR,
+            transparent: true,
+            opacity: selected ? 0.28 : 0.16,
+            depthWrite: false,
+          }),
+        );
+        ghost.renderOrder = 2;
+        group.add(ghost);
+        const dashed = new LineSegments(
+          new EdgesGeometry(geo, 30),
+          new LineDashedMaterial({ color: HOLE_COLOR, dashSize: 4, gapSize: 3, depthTest: false }),
+        );
+        dashed.computeLineDistances();
+        dashed.renderOrder = 3;
+        group.add(dashed);
+      } else if (selected) {
+        const glow = new Mesh(
+          geo,
+          new MeshBasicMaterial({
+            color: SELECT_COLOR,
+            transparent: true,
+            opacity: 0.14,
+            depthWrite: false,
+            // Pulled forward a hair so it doesn't flicker against the shape's own surface.
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+          }),
+        );
+        glow.renderOrder = 2;
+        group.add(glow);
+      }
+      if (selected) {
+        const edges = new LineSegments(
+          new EdgesGeometry(geo, 30),
+          new LineBasicMaterial({ color: SELECT_COLOR, depthTest: false }),
+        );
+        edges.renderOrder = 4;
+        group.add(edges);
+      }
+    }
+    this.shapes = group;
+    this.scene.add(group);
+    this.requestRender();
+  }
+
   /**
    * For tests: draw the model alone and count the pixels it covers.
    * Reads the picture right after drawing it, so no special canvas setup is needed.
    */
   countModelPixels(): number {
-    const hidden = [this.grid, this.ground, this.modelEdges].filter((o) => o !== null);
+    const hidden = [this.grid, this.ground, this.modelEdges, this.shapes].filter((o) => o !== null);
     hidden.forEach((o) => (o.visible = false));
     this.renderNow();
     const gl = this.renderer.getContext();
@@ -186,9 +417,13 @@ export class Viewer {
   dispose() {
     cancelAnimationFrame(this.frame);
     this.resize.disconnect();
+    window.removeEventListener('pointerup', this.enableAgain);
     this.controls.dispose();
     this.disposeModel();
+    this.disposeShapes();
     this.disposeFloor();
+    this.pickMaterial.dispose();
+    this.renderListeners.clear();
     this.modelMaterial.dispose();
     this.edgeMaterial.dispose();
     this.renderer.dispose();
@@ -210,6 +445,7 @@ export class Viewer {
     this.light.position.copy(this.camera.position).add(new Vector3(0, 0, 200));
     this.light.target.position.copy(this.controls.target);
     this.renderer.render(this.scene, this.camera);
+    for (const fn of this.renderListeners) fn();
   }
 
   private onResize(container: HTMLElement) {
@@ -229,6 +465,21 @@ export class Viewer {
     }
     this.modelMesh = null;
     this.modelEdges = null;
+  }
+
+  private disposeShapes() {
+    if (!this.shapes) return;
+    this.scene.remove(this.shapes);
+    const geos = new Set<BufferGeometry>();
+    this.shapes.traverse((o) => {
+      if (o instanceof Mesh || o instanceof LineSegments) {
+        geos.add(o.geometry);
+        const m = o.material;
+        if (m !== this.pickMaterial) (Array.isArray(m) ? m : [m]).forEach((x) => x.dispose());
+      }
+    });
+    geos.forEach((g) => g.dispose());
+    this.shapes = null;
   }
 
   private disposeFloor() {

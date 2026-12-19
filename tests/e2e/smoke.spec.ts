@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 const name = (page: import('@playwright/test').Page) => page.getByTestId('app-name');
 
@@ -28,8 +28,13 @@ test('works offline after the first load', async ({ page, context }) => {
   await context.setOffline(true);
   await page.reload();
   await expect(name(page)).toHaveText('Cadabra');
-  // The self-hosted font must come from the cache too.
-  expect(await page.evaluate(() => document.fonts.check('700 20px Fredoka'))).toBe(true);
+  // The self-hosted font must come from the cache too. Wait for it to finish
+  // loading first: it loads a moment after the text appears.
+  const fontLoaded = await page.evaluate(async () => {
+    await document.fonts.load('700 20px Fredoka').catch(() => []);
+    return document.fonts.check('700 20px Fredoka');
+  });
+  expect(fontLoaded).toBe(true);
 });
 
 test('a thrown error shows up in the exported log', async ({ page }) => {
