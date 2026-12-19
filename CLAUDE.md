@@ -135,14 +135,14 @@ main session instead).
 
 First download = everything the service worker precaches (gzip). Engine numbers from the `?dev` page (Chrome, this PC) and Node.
 
-| Milestone | First download | Home screen JS       | Build-screen JS                    | Engine start | Pencil cup build                  | Kernel memory |
-| --------- | -------------- | -------------------- | ---------------------------------- | ------------ | --------------------------------- | ------------- |
-| M2        | 7.3 MB         | 23.0 kB (9.4 kB gz)  | 570.5 kB (141.9 kB gz)             | ~0.8 s       | ~140 ms cold, 15–26 ms warm       | 100 MB, flat  |
-| M3        | 7.28 MB        | 23.0 kB (9.4 kB gz)  | 583.7 kB (146.4 kB gz)             | 0.79 s       | 128–197 ms cold, 14–24 ms warm    | 100 MB, flat  |
-| M4        | 7.24 MB        | 46.9 kB (18.0 kB gz) | 580 kB + 14 kB (144.7 + 5.1 kB gz) | 0.69 s       | 11 ms warm (cold not re-measured) | 100 MB, flat  |
+| Milestone | First download | Home screen JS       | Build-screen JS                        | Engine start | Pencil cup build                  | Kernel memory                       |
+| --------- | -------------- | -------------------- | -------------------------------------- | ------------ | --------------------------------- | ----------------------------------- |
+| M2        | 7.3 MB         | 23.0 kB (9.4 kB gz)  | 570.5 kB (141.9 kB gz)                 | ~0.8 s       | ~140 ms cold, 15–26 ms warm       | 100 MB, flat                        |
+| M3        | 7.28 MB        | 23.0 kB (9.4 kB gz)  | 583.7 kB (146.4 kB gz)                 | 0.79 s       | 128–197 ms cold, 14–24 ms warm    | 100 MB, flat                        |
+| M4        | 7.24 MB        | 46.9 kB (18.0 kB gz) | 580 kB + 14 kB (144.7 + 5.1 kB gz)     | 0.69 s       | 11 ms warm (cold not re-measured) | 100 MB, flat                        |
+| M5        | 7.27 MB        | 48.0 kB (18.4 kB gz) | 581.5 kB + 20.7 kB (145.3 + 7.5 kB gz) | 0.65 s       | 92 ms cold                        | 100 MB, flat (also after 4 exports) |
 
-| M5 | 7.27 MB | 48.0 kB (18.4 kB gz) | 581.5 kB + 20.7 kB (145.3 + 7.5 kB gz) | 0.65 s | 92 ms cold | 100 MB, flat (also after 4 exports) |
-
+Units: the "First download" figures for M4 and M5 are MiB (gzip); M2–M3 were probably measured the same way but that isn't recorded, so compare later milestones against M5 using the same method.
 M5 notes: first download is in MiB (M4: 7.24); measured the same way, M4's build is 7.62 MB decimal and M5's is 7.62 MB. Export of the pencil cup, from the click to the browser's download event (Chromium on this PC, engine running): STL 51–73 ms, 3MF 51–82 ms.
 
 M3 extra: a pencil cup with a full 100-step undo history is a 31 KB journal, 0.14 ms to write out.
