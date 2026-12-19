@@ -17,12 +17,16 @@
     "icons": "node scripts/make-icons.mjs"
   },
   "dependencies": {
-    "preact": "^11.3.0"
+    "preact": "^11.3.0",
+    "replicad": "^1.2.2",
+    "replicad-opencascadejs": "^1.2.1",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.66.1",
     "@preact/preset-vite": "^2.10.6",
+    "@types/three": "^0.187.0",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
     "fake-indexeddb": "^6.2.9",
