@@ -5,7 +5,7 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 ## Current milestone
 
-**Milestone 1 (Setup): done, awaiting owner review.** Next: Milestone 2 (engine core). Do not start a milestone without the owner's go-ahead.
+**Milestone 1 (Setup): complete.** Not yet pushed to GitHub. Milestone 2 (engine core) has NOT started: it needs the owner's go-ahead and approval to add replicad and replicad-opencascadejs.
 
 ## Rules
 
