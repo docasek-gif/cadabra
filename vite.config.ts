@@ -5,6 +5,11 @@ import { VitePWA } from 'vite-plugin-pwa';
 // Relative base so the app works from any folder, e.g. user.github.io/cadabra/
 export default defineConfig({
   base: './',
+  // The engine worker uses modern imports (supported by every browser we target).
+  worker: { format: 'es' },
+  // The OpenCascade loader finds its .wasm file relative to itself; pre-bundling
+  // it in dev mode would break that.
+  optimizeDeps: { exclude: ['replicad-opencascadejs'] },
   plugins: [
     preact(),
     VitePWA({
@@ -14,7 +19,10 @@ export default defineConfig({
       injectRegister: false,
       includeAssets: ['icons/*', 'fonts/*'],
       workbox: {
-        globPatterns: ['**/*.{js,css,html,woff2,png,svg,ico,webmanifest}'],
+        // .wasm is the CAD engine: it must be saved for offline use like everything else.
+        globPatterns: ['**/*.{js,css,html,woff2,png,svg,ico,webmanifest,wasm}'],
+        // The engine is about 23 MB; Workbox skips files over 2 MB unless told otherwise.
+        maximumFileSizeToCacheInBytes: 30 * 1024 * 1024,
         clientsClaim: true,
         navigateFallback: 'index.html',
       },

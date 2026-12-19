@@ -10,7 +10,7 @@ export const APP_VERSION = '0.1.0';
 export interface LogEntry {
   id?: number;
   time: string;
-  kind: 'error' | 'unhandledrejection';
+  kind: 'error' | 'unhandledrejection' | 'engine';
   message: string;
   stack: string;
   appVersion: string;
