@@ -35,11 +35,10 @@ When all four are done and the gate is green (lint, typecheck, unit, Playwright 
 - Done (committed): `teenTypes.ts`, `sketchGeom.ts`, `sketchSolve.ts`, `sketchEdit.ts`, `sketchProfile.ts` (closed shapes, nesting, axis side), `teenTree.ts` (rollback, insert, delete with dependents, names), `teenBasics.ts` (light structure check + repair, wired into `validate.ts`/`repair.ts`), `teenValidate.ts` (full check, engine), `engine/teenCore.ts` + `core.ts buildShape` (ordered build, `fallback` model when nothing good is shown yet, `lastGood.ts`), mesh `faces` + `model/meshFaces.ts` (flat face under a click), `units.parseLength`. Tests: `sketch.test.ts`, `teenModel.test.ts`, `teenEngine.test.ts` (real kernel), helpers `tests/helpers/teen.ts`.
 - Done (committed): teen workspace UI in `src/teen/` (`TeenWorkspace.tsx`, `SketchPanel`/`SketchOverlay`/`SketchInteraction`, `TreePanel` with the rollback bar, `FeaturePanel`, `sizes.ts`, `editFlag.ts`, `TeenIcons`, `teen.css`), teen viewer theme, App/Home wiring, e2e `tests/e2e/teen.spec.ts` (10 tests, green in Chromium and WebKit), M8 screenshots (`m8-*`, zoomed in and compared), Measurements row, the "Teen mode" section, `M8:` decisions, README.
 - Fixed on the way (browser testing): tool hooks attached with `useLayoutEffect` and only removed by their owner; typed sizes never overwritten by a late effect; Enter in a size box gives the keys back to the tools; the view's projections/rays use the camera's current position; the rollback drag follows the window (WebKit drops pointer capture).
-- State: unit 420 tests green; full e2e run 1 green (148/148, 2.0 min) before the last UI polish.
+- State: the M8 gate passes on `f561fff`: lint, typecheck, prettier, 420 unit tests, build, and 6 full e2e runs in a row (148/148 each, 120–123 s). An earlier batch had 2 WebKit failures in its 5th run (kid handle drag; teen reload test polling the hook before it existed); both were fixed (see the `M8:` handle decision) before this batch.
 - To do next, in order:
-  1. The gate: lint, typecheck, prettier, unit, build, then 5+ full e2e runs in a row, all green (port 4173 free first).
-  2. Report to the coordinator, who re-runs the gate, merges and tags `m8-done`.
-  3. Then the owner's Polish 1 plan above (not part of M8).
+  1. Report to the coordinator, who re-runs the gate, merges and tags `m8-done`.
+  2. Then the owner's Polish 1 plan above (not part of M8).
 - How to resume: a fresh `opus` subagent with the original M8 brief, plus "continue from the M8 progress list in CLAUDE.md". The working method still applies: the coordinator doesn't write milestone code.
   Coordinator's gate re-runs: M4 — 139 unit, 5/5 e2e runs (68/68); M5 — 191 unit, 4/4 e2e runs (82/82); M6 — 307 unit, 5/5 e2e runs (110/110); M7 — 366 unit, 5/5 e2e runs (128/128); lint, typecheck, prettier, build green each time.
 
