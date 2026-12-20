@@ -5,8 +5,8 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 ## Current milestone
 
-**Milestones 1–7 (kid mode v1): complete** (tags `m2-done` … `m7-done`; merged to `main` locally, NOT pushed).
-**Next: Milestone 8 (Teen mode: sketch and features)** on branch `milestone-8-teen-sketch`, built by an `opus` subagent.
+**Milestones 1–8: complete** (kid mode v1 = M1–M7; teen sketch and features = M8; tags `m2-done` … `m8-done`; merged to `main` locally, NOT pushed).
+**Now: Polish 1** (owner's plan below), then STOP. Milestone 9 is NOT to be started.
 
 **Owner's plan (given while away, Saturday night): After m8-done: Polish 1 (below), tag polish1-done, then STOP and wait for the owner. Do NOT start Milestone 9.** Finish M8 completely first (gate, merge, tag `m8-done`, update CLAUDE.md); don't rush or interrupt it.
 Polish 1 = branch `polish-1`, same rules as every milestone (subagents with the model set explicitly, full gate, zoom into screenshots, merge and tag only when green, no pushing, stay inside `C:\CADabra`, two failed attempts → "Blocked"):
@@ -36,11 +36,13 @@ When all four are done and the gate is green (lint, typecheck, unit, Playwright 
 - Done (committed): teen workspace UI in `src/teen/` (`TeenWorkspace.tsx`, `SketchPanel`/`SketchOverlay`/`SketchInteraction`, `TreePanel` with the rollback bar, `FeaturePanel`, `sizes.ts`, `editFlag.ts`, `TeenIcons`, `teen.css`), teen viewer theme, App/Home wiring, e2e `tests/e2e/teen.spec.ts` (10 tests, green in Chromium and WebKit), M8 screenshots (`m8-*`, zoomed in and compared), Measurements row, the "Teen mode" section, `M8:` decisions, README.
 - Fixed on the way (browser testing): tool hooks attached with `useLayoutEffect` and only removed by their owner; typed sizes never overwritten by a late effect; Enter in a size box gives the keys back to the tools; the view's projections/rays use the camera's current position; the rollback drag follows the window (WebKit drops pointer capture).
 - State: the M8 gate passes on `f561fff`: lint, typecheck, prettier, 420 unit tests, build, and 6 full e2e runs in a row (148/148 each, 120–123 s). An earlier batch had 2 WebKit failures in its 5th run (kid handle drag; teen reload test polling the hook before it existed); both were fixed (see the `M8:` handle decision) before this batch.
-- To do next, in order:
-  1. Report to the coordinator, who re-runs the gate, merges and tags `m8-done`.
-  2. Then the owner's Polish 1 plan above (not part of M8).
-- How to resume: a fresh `opus` subagent with the original M8 brief, plus "continue from the M8 progress list in CLAUDE.md". The working method still applies: the coordinator doesn't write milestone code.
-  Coordinator's gate re-runs: M4 — 139 unit, 5/5 e2e runs (68/68); M5 — 191 unit, 4/4 e2e runs (82/82); M6 — 307 unit, 5/5 e2e runs (110/110); M7 — 366 unit, 5/5 e2e runs (128/128); lint, typecheck, prettier, build green each time.
+- M8 is merged and tagged `m8-done` (coordinator's review: one fix sent back, hooks after an early return in kid `Handles.tsx`, fixed in `b89423a`).
+
+**Coordinator's gate re-runs:** M4 — 139 unit, 5/5 e2e runs (68/68); M5 — 191 unit, 4/4 (82/82); M6 — 307 unit, 5/5 (110/110); M7 — 366 unit, 5/5 (128/128); M8 — 420 unit, 5/5 (148/148); lint, typecheck, prettier, build green each time. M8 speed re-measured like-for-like against `m7-done` (Chromium `?dev`, 5 fresh contexts): pencil cup cold 116–134 ms vs 122–135 ms; engine start 0.66–0.71 s vs 0.65–0.75 s. No change.
+
+**Polish 1 progress (keep current; a fresh session picks up from here):**
+
+- Status: not started. Next: Polish 1a (premade flat shapes, `sonnet`) on branch `polish-1a` from `main` (`m8-done`).
 
 **Still for the owner (real-world checks Claude can't do):**
 
