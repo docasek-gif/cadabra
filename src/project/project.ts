@@ -43,7 +43,13 @@ export interface ProjectSummary {
 }
 
 export function summarize(p: Project): ProjectSummary {
-  return { id: p.id, name: p.name, updatedAt: p.updatedAt, shapeCount: p.tree.features.length };
+  const teenFeatures = (p.tree.teen ?? []).filter((x) => x.kind !== 'sketch').length;
+  return {
+    id: p.id,
+    name: p.name,
+    updatedAt: p.updatedAt,
+    shapeCount: p.tree.features.length + teenFeatures,
+  };
 }
 
 export function newProject(

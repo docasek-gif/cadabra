@@ -3,6 +3,7 @@
 // Input may come from a damaged file, so nothing here trusts the types.
 import { FEATURE_KINDS, TREE_VERSION, type Feature, type FeatureTree } from './featureTree';
 import { OUTLINE_MESSAGES, type OutlineProblem } from './outlineBasics';
+import { TEEN_MESSAGES, validateTeenLight, type TeenProblem } from './teenBasics';
 
 export const MIN_SIZE_MM = 0.1;
 export const MAX_SIZE_MM = 2000; // about 6½ feet: far bigger than any home printer
@@ -17,7 +18,8 @@ export type ErrorCode =
   | 'bad-tree'
   | 'kernel-failed'
   | 'bad-text'
-  | `outline-${OutlineProblem}`;
+  | `outline-${OutlineProblem}`
+  | TeenProblem;
 
 export interface FeatureError {
   /** The feature that failed, or '' when the whole tree is the problem. */
@@ -44,6 +46,7 @@ export const MESSAGES: Record<ErrorCode, string> = {
   'outline-thin': OUTLINE_MESSAGES.thin,
   'outline-many': OUTLINE_MESSAGES.many,
   'outline-bad': OUTLINE_MESSAGES.bad,
+  ...TEEN_MESSAGES,
 };
 
 function fail(featureId: string, code: ErrorCode): FeatureError {
@@ -132,5 +135,7 @@ export function validateTree(tree: FeatureTree): FeatureError[] {
     if (seen.has(id)) errors.push(fail(id, 'bad-shape'));
     seen.add(id);
   }
+  // Teen mode's ordered sketches and features (an older app simply never looks at them).
+  errors.push(...validateTeenLight(tree as unknown as Rec, seen));
   return errors;
 }

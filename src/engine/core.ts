@@ -24,12 +24,18 @@ import { fontSizeFor } from '../model/text';
 import { advanceWidth, FONT_FAMILY, fontInstalled } from './font';
 import { MESSAGES, type FeatureError } from '../model/validate';
 import { validateTreeFull } from '../model/validateContent';
+import { validateTeenFull } from '../model/teenValidate';
+import { teenItems } from '../model/teenTree';
+import { applyTeen } from './teenCore';
 
 export interface MeshData {
   vertices: Float32Array; // x, y, z for each point (mm)
   normals: Float32Array; // which way each point faces, for shading
   triangles: Uint32Array; // three point numbers per triangle
   edges: Float32Array; // pairs of points: the outline drawn on top
+  /** The kernel's faces: (first triangle index, index count) pairs into `triangles`. Teen
+   * mode uses them to find the flat face that was clicked. */
+  faces?: Uint32Array;
 }
 
 export interface Bounds {
@@ -44,7 +50,11 @@ export interface BuiltModel {
   buildMs: number;
 }
 
-export type BuildResult = { ok: true; model: BuiltModel } | { ok: false; errors: FeatureError[] };
+export type BuildResult =
+  | { ok: true; model: BuiltModel }
+  /** `fallback`: teen mode's part built up to just before the first broken feature, shown
+   * only when there is no earlier good model on screen (for example right after opening). */
+  | { ok: false; errors: FeatureError[]; fallback?: BuiltModel };
 
 // Fine enough to look smooth and be well under a 3D printer's precision,
 // coarse enough to stay quick on a tablet.
@@ -216,6 +226,7 @@ function toModel(shape: Shape3D | null, started: number): BuiltModel {
       normals: Float32Array.from(m.normals),
       triangles: Uint32Array.from(m.triangles),
       edges: Float32Array.from(e.lines),
+      faces: Uint32Array.from(m.faceGroups.flatMap((g) => [g.start, g.count])),
     },
     volume: measureVolume(shape),
     bounds: { min, max },
@@ -229,15 +240,28 @@ export function isError(v: unknown): v is FeatureError {
 
 export type ShapeResult =
   | { ok: true; shape: Shape3D | null } // null = nothing to show
-  | { ok: false; errors: FeatureError[] };
+  | { ok: false; errors: FeatureError[]; partial?: Shape3D | null };
+
+const unexpected = (e: unknown): FeatureError => ({
+  featureId: '',
+  code: 'kernel-failed',
+  message: MESSAGES['kernel-failed'],
+  detail: describeKernelError(e),
+});
 
 /**
- * The joined-and-cut kernel shape for a tree. Never throws. The caller owns the shape
- * and must `.delete()` it.
+ * The kernel shape for a tree. Never throws. The caller owns the shape and must `.delete()` it.
+ *
+ * Combining: all kid solids are joined (in any order), then teen features are applied in
+ * their list order (above the rollback bar), then every kid hole cuts everything. A tree
+ * with only kid shapes builds exactly as before teen mode existed.
+ *
+ * `keepPartial`: when a teen feature fails, also return the part built up to just before it.
  */
-export function buildShape(tree: FeatureTree): ShapeResult {
+export function buildShape(tree: FeatureTree, opts: { keepPartial?: boolean } = {}): ShapeResult {
   const invalid = validateTreeFull(tree);
   if (invalid.length > 0) return { ok: false, errors: invalid };
+  const teen = teenItems(tree).length > 0 ? validateTeenFull(tree) : { errors: [], prepared: [] };
 
   const solids: { feature: Feature; shape: Shape3D }[] = [];
   const holes: { feature: Feature; shape: Shape3D }[] = [];
@@ -255,58 +279,76 @@ export function buildShape(tree: FeatureTree): ShapeResult {
       return { ok: false, errors };
     }
 
+    // `combine` frees each step's in-between result; the pieces are freed here.
     const [first, ...rest] = solids;
-    if (!first) {
+    let joined: Shape3D | null = null;
+    if (first) {
+      const j = combine(first.shape.clone(), rest, 'fuse');
+      if (isError(j)) {
+        freeAll();
+        return { ok: false, errors: [j] };
+      }
+      joined = j;
+    }
+
+    // Teen features, in order. A feature that failed its checks stops the build there.
+    let features = teen.prepared;
+    if (teen.errors.length > 0) {
+      if (!opts.keepPartial) {
+        joined?.delete();
+        freeAll();
+        return { ok: false, errors: teen.errors };
+      }
+      const bad = new Set(teen.errors.map((e) => e.featureId));
+      const order = teenItems(tree).map((x) => x.id);
+      const firstBad = Math.min(...[...bad].map((id) => order.indexOf(id)).filter((i) => i >= 0));
+      features = features.filter((p) => order.indexOf(p.feature.id) < firstBad);
+      const partial = applyTeen(joined, features, describeKernelError);
+      freeAll();
+      if (!partial.ok) partial.partial?.delete();
+      return { ok: false, errors: teen.errors, partial: partial.ok ? partial.shape : null };
+    }
+    const built = applyTeen(joined, features, describeKernelError);
+    if (!built.ok) {
+      freeAll();
+      if (opts.keepPartial) return { ok: false, errors: [built.error], partial: built.partial };
+      built.partial?.delete();
+      return { ok: false, errors: [built.error] };
+    }
+    if (!built.shape) {
       freeAll();
       return { ok: true, shape: null };
     }
-
-    // `combine` frees each step's in-between result; the pieces are freed here.
-    const joined = combine(first.shape.clone(), rest, 'fuse');
-    if (isError(joined)) {
-      freeAll();
-      return { ok: false, errors: [joined] };
-    }
-    const result = combine(joined, holes, 'cut');
+    const result = combine(built.shape, holes, 'cut');
     freeAll();
     if (isError(result)) return { ok: false, errors: [result] };
     return { ok: true, shape: result };
   } catch (e) {
     // Something unexpected: still never crash, and keep the details for the log.
     freeAll();
-    return {
-      ok: false,
-      errors: [
-        {
-          featureId: '',
-          code: 'kernel-failed',
-          message: MESSAGES['kernel-failed'],
-          detail: describeKernelError(e),
-        },
-      ],
-    };
+    return { ok: false, errors: [unexpected(e)] };
   }
 }
 
 /** Feature tree in, model or a list of problems out. Never throws. */
 export function buildTree(tree: FeatureTree): BuildResult {
   const started = performance.now();
-  const built = buildShape(tree);
-  if (!built.ok) return built;
+  const built = buildShape(tree, { keepPartial: true });
+  if (!built.ok) {
+    const partial = built.partial;
+    if (!partial) return { ok: false, errors: built.errors };
+    try {
+      return { ok: false, errors: built.errors, fallback: toModel(partial, started) };
+    } catch {
+      return { ok: false, errors: built.errors };
+    } finally {
+      partial.delete();
+    }
+  }
   try {
     return { ok: true, model: toModel(built.shape, started) };
   } catch (e) {
-    return {
-      ok: false,
-      errors: [
-        {
-          featureId: '',
-          code: 'kernel-failed',
-          message: MESSAGES['kernel-failed'],
-          detail: describeKernelError(e),
-        },
-      ],
-    };
+    return { ok: false, errors: [unexpected(e)] };
   } finally {
     built.shape?.delete();
   }

@@ -23,5 +23,10 @@ export function applyResult(
   result: BuildResult,
 ): EngineState {
   if (result.ok) return { model: result.model, goodTree: tree, errors: [] };
+  // Nothing shown yet (just opened a part whose later feature is broken): show the part as
+  // it was just before the broken feature, rather than an empty view.
+  if (state.model === null && result.fallback) {
+    return { ...state, model: result.fallback, errors: result.errors };
+  }
   return { ...state, errors: result.errors };
 }

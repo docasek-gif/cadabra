@@ -1,0 +1,159 @@
+// Editing teen mode's ordered list (tree.teen) and its rollback bar. Pure functions:
+// tree in, new tree out, so every action is one undo step and is saved like any change.
+import type { FeatureTree } from './featureTree';
+import type { SketchItem, TeenFeature, TeenItem, TeenKind } from './teenTypes';
+
+// eslint-disable-next-line no-control-regex
+const CONTROLS = /[\u0000-\u001f\u007f]+/g;
+
+export const MAX_ITEM_NAME = 30;
+
+export const teenItems = (tree: FeatureTree): TeenItem[] => tree.teen ?? [];
+
+/** Where the rollback bar is: how many items are built (all of them when it is missing). */
+export function rollbackOf(tree: FeatureTree): number {
+  const n = teenItems(tree).length;
+  const r = tree.rollback;
+  if (typeof r !== 'number' || !Number.isInteger(r)) return n;
+  return Math.max(0, Math.min(n, r));
+}
+
+/** The items above the rollback bar (the ones that are built). */
+export function activeItems(tree: FeatureTree): TeenItem[] {
+  return teenItems(tree).slice(0, rollbackOf(tree));
+}
+
+function withTeen(tree: FeatureTree, teen: TeenItem[], rollback: number): FeatureTree {
+  const next: FeatureTree = { ...tree, teen };
+  if (rollback >= teen.length) delete next.rollback;
+  else next.rollback = Math.max(0, rollback);
+  if (teen.length === 0) delete next.teen;
+  return next;
+}
+
+/** Move the rollback bar (0 = before everything). */
+export function setRollback(tree: FeatureTree, k: number): FeatureTree {
+  const items = teenItems(tree);
+  const r = Math.max(0, Math.min(items.length, Math.round(k)));
+  if (r === rollbackOf(tree)) return tree;
+  return withTeen(tree, items, r);
+}
+
+/** A tree for showing: everything up to (not including) position k is built. */
+export function rolledBackTo(tree: FeatureTree, k: number): FeatureTree {
+  const items = teenItems(tree);
+  return { ...tree, rollback: Math.max(0, Math.min(items.length, k)) };
+}
+
+/** A new item goes in at the rollback bar, and the bar moves down past it. */
+export function insertItem(tree: FeatureTree, item: TeenItem): FeatureTree {
+  const items = teenItems(tree);
+  const r = rollbackOf(tree);
+  const teen = [...items.slice(0, r), item, ...items.slice(r)];
+  return withTeen(tree, teen, r + 1);
+}
+
+export function replaceItem(tree: FeatureTree, item: TeenItem): FeatureTree {
+  const items = teenItems(tree);
+  if (!items.some((x) => x.id === item.id)) return tree;
+  return { ...tree, teen: items.map((x) => (x.id === item.id ? item : x)) };
+}
+
+export function findItem(tree: FeatureTree, id: string): TeenItem | null {
+  return teenItems(tree).find((x) => x.id === id) ?? null;
+}
+
+export function findSketch(tree: FeatureTree, id: string): SketchItem | null {
+  const s = findItem(tree, id);
+  return s && s.kind === 'sketch' ? s : null;
+}
+
+export const isFeature = (x: TeenItem): x is TeenFeature => x.kind !== 'sketch';
+
+/** Features made from this sketch. */
+export function dependentsOf(tree: FeatureTree, sketchId: string): TeenFeature[] {
+  return teenItems(tree)
+    .filter(isFeature)
+    .filter((f) => f.sketch === sketchId);
+}
+
+/** Remove items (and keep the rollback bar under the same items). */
+export function deleteItems(tree: FeatureTree, ids: string[]): FeatureTree {
+  const gone = new Set(ids);
+  const items = teenItems(tree);
+  const r = rollbackOf(tree);
+  const removedAbove = items.slice(0, r).filter((x) => gone.has(x.id)).length;
+  const all = r >= items.length;
+  const teen = items.filter((x) => !gone.has(x.id));
+  return withTeen(tree, teen, all ? teen.length : r - removedAbove);
+}
+
+/** Delete an item; a sketch takes the features made from it along (the screen asks first). */
+export function deleteWithDependents(tree: FeatureTree, id: string): FeatureTree {
+  const item = findItem(tree, id);
+  if (!item) return tree;
+  const ids = item.kind === 'sketch' ? [id, ...dependentsOf(tree, id).map((f) => f.id)] : [id];
+  return deleteItems(tree, ids);
+}
+
+const BASE_NAMES: Record<TeenKind, string> = {
+  sketch: 'Sketch',
+  extrude: 'Extrude',
+  cut: 'Cut',
+  revolve: 'Revolve',
+};
+
+/** "Sketch 3": one more than the highest number used so far for that kind. */
+export function nextName(tree: FeatureTree, kind: TeenKind): string {
+  const base = BASE_NAMES[kind];
+  let max = 0;
+  for (const x of teenItems(tree)) {
+    if (x.kind !== kind) continue;
+    const m = /^(.*) (\d+)$/.exec(x.name);
+    if (m && m[1] === base) max = Math.max(max, Number(m[2]));
+    else max = Math.max(max, 0);
+  }
+  const count = teenItems(tree).filter((x) => x.kind === kind).length;
+  return `${base} ${Math.max(max, count) + 1}`;
+}
+
+export function cleanItemName(name: unknown): string | null {
+  if (typeof name !== 'string') return null;
+  const clean = name.replace(CONTROLS, ' ').trim().replace(/\s+/g, ' ');
+  return clean ? clean.slice(0, MAX_ITEM_NAME).trim() : null;
+}
+
+export function renameItem(tree: FeatureTree, id: string, name: string): FeatureTree {
+  const item = findItem(tree, id);
+  const clean = cleanItemName(name);
+  if (!item || !clean || clean === item.name) return tree;
+  return replaceItem(tree, { ...item, name: clean });
+}
+
+export function setSuppressed(tree: FeatureTree, id: string, on: boolean): FeatureTree {
+  const item = findItem(tree, id);
+  if (!item || !isFeature(item) || !!item.suppressed === on) return tree;
+  const next = { ...item } as TeenFeature;
+  if (on) next.suppressed = true;
+  else delete next.suppressed;
+  return replaceItem(tree, next);
+}
+
+/** Sketches that come before position k (what a feature inserted there may use). */
+export function sketchesBefore(tree: FeatureTree, k: number): SketchItem[] {
+  return teenItems(tree)
+    .slice(0, k)
+    .filter((x): x is SketchItem => x.kind === 'sketch');
+}
+
+/** The sketch a new feature should use: the last sketch above the bar that nothing uses yet, else the last one. */
+export function defaultSketchFor(tree: FeatureTree): SketchItem | null {
+  const list = sketchesBefore(tree, rollbackOf(tree));
+  const unused = list.filter((s) => dependentsOf(tree, s.id).length === 0);
+  return unused.at(-1) ?? list.at(-1) ?? null;
+}
+
+/** Does the build have anything that makes material (kid shapes or teen features)? */
+export function hasContent(tree: FeatureTree): boolean {
+  return tree.features.length > 0 || teenItems(tree).some(isFeature);
+}

@@ -55,3 +55,31 @@ export function formatLength(mm: number, unit: Unit, mode: Mode): string {
   if (unit === 'mm') return formatMm(mm);
   return mode === 'kid' ? formatInchesFraction(mm) : formatInchesDecimal(mm);
 }
+
+/**
+ * A length the teen typed, in mm. Accepts "0.875", "7/8", "1 3/4", "2.5 in", '2"', "22 mm",
+ * "2,5" (decimal comma). A number with no unit is in `unit`. Null when it can't be read.
+ */
+export function parseLength(text: string, unit: Unit): number | null {
+  const t = text.trim().toLowerCase().replace(/,/g, '.').replace(/\s+/g, ' ');
+  const m = /^(.*?)\s*(mm|millimeters?|in|inch|inches|")?$/.exec(t);
+  if (!m) return null;
+  const body = (m[1] ?? '').trim();
+  const u: Unit = m[2] ? (m[2] === 'mm' || m[2].startsWith('milli') ? 'mm' : 'in') : unit;
+  let value: number | null = null;
+  const mixed = /^(\d+) (\d+)\/(\d+)$/.exec(body);
+  const frac = /^(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/.exec(body);
+  if (mixed) value = Number(mixed[1]) + Number(mixed[2]) / Number(mixed[3]);
+  else if (frac) value = Number(frac[1]) / Number(frac[2]);
+  else if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(body)) value = Number(body);
+  if (value === null || !Number.isFinite(value)) return null;
+  return toMm(value, u);
+}
+
+/** A length for a teen text box: "0.875" (inches) or "22.2" (mm), without the unit. */
+export function formatPlain(mm: number, unit: Unit): string {
+  const v = fromMm(mm, unit);
+  const s = v.toFixed(unit === 'in' ? 3 : 2);
+  const t = s.includes('.') ? s.replace(/\.?0+$/, '') : s;
+  return t === '-0' ? '0' : t;
+}
