@@ -7,6 +7,7 @@ import {
   BoxGeometry,
   CylinderGeometry,
   ExtrudeGeometry,
+  Matrix4,
   Shape,
   SphereGeometry,
   type BufferGeometry,
@@ -14,11 +15,31 @@ import {
 import type { Feature } from '../model/featureTree';
 import { textInkBox } from '../model/text';
 import { flatten } from '../model/outline';
+import { shapeFrame } from '../model/geometry';
+import { isRotated } from '../model/rotation';
 
 const SEGMENTS = 48;
 
 /** The shape as Three.js geometry in model coordinates (mm, Z up). */
 export function proxyGeometry(f: Feature): BufferGeometry {
+  if (!isRotated(f)) return placedGeometry(f);
+  // A turned shape: made in its own frame (bottom middle at 0, 0, 0), then placed with the
+  // same frame the engine uses (geometry.ts shapeFrame).
+  const local = { ...f, position: { x: 0, y: 0, z: 0 } };
+  delete local.rot;
+  const g = placedGeometry(local);
+  const { m, t } = shapeFrame(f);
+  // prettier-ignore
+  g.applyMatrix4(new Matrix4().set(
+    m[0], m[1], m[2], t.x,
+    m[3], m[4], m[5], t.y,
+    m[6], m[7], m[8], t.z,
+    0, 0, 0, 1,
+  ));
+  return g;
+}
+
+function placedGeometry(f: Feature): BufferGeometry {
   const p = f.position;
   switch (f.kind) {
     case 'box': {

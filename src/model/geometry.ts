@@ -2,10 +2,11 @@
 // is on or inside it, how its sizes can be changed. Used by the workspace for
 // colors, handles and the size +/− buttons. Lengths are mm, Z is up, and
 // `position` is the center of the shape's bottom.
-import type { Feature, FeatureTree, Vec3 } from './featureTree';
+import type { Feature, FeatureTree, OutlineShape, Vec3 } from './featureTree';
 import { MM_PER_INCH, QUARTER_INCH_MM } from './units';
 import { MAX_SIZE_MM } from './validate';
-import { outlineBox, pointInOutline } from './outline';
+import { arcThrough, outlineBox, pointInOutline } from './outline';
+import { IDENTITY, isRotated, mulVec, rotMatrix, rotOf, transpose, type Mat3 } from './rotation';
 import { MAX_LETTER_MM, textInkBox, textWidthMm } from './text';
 import type { Unit } from '../state/settings';
 
@@ -72,7 +73,123 @@ function halfWidths(f: Feature): { x: number; y: number } {
   }
 }
 
+// --- Turned shapes (Polish 1b) -----------------------------------------------------------
+//
+// A turned shape is turned about its own middle (the middle of its unturned box: position
+// plus half its height), then moved straight up or down so its lowest point is where its
+// bottom was. So a shape on the floor stays on the floor, and "Up" is always how far its
+// lowest point is above the floor. A shape that is not turned takes none of these paths.
+//
+// Everything below is in the shape's own frame ("local"): the unturned shape with the
+// middle of its bottom at (0, 0, 0). The engine, the picking stand-ins, the colors, the
+// print check and the lesson checks all use `shapeFrame`, so they agree exactly.
+
+/** Local → world: world = m · local + t. */
+export interface Frame {
+  m: Mat3;
+  t: Vec3;
+}
+
+const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
+
+/** The farthest any point of the drawn outline gets in direction (dx, dy). Exact for arcs. */
+function outlineSupport(shape: OutlineShape, dx: number, dy: number): number {
+  if (shape.type === 'circle') return shape.radius * Math.hypot(dx, dy);
+  let best = shape.start[0] * dx + shape.start[1] * dy;
+  let from = shape.start;
+  const ang = Math.atan2(dy, dx);
+  const len = Math.hypot(dx, dy);
+  for (const seg of shape.segs) {
+    best = Math.max(best, seg.to[0] * dx + seg.to[1] * dy);
+    if (seg.t === 'curve') {
+      const arc = arcThrough(from, seg.via, seg.to);
+      if (arc) {
+        // Does the arc pass the point that faces (dx, dy)?
+        const TAU = Math.PI * 2;
+        const along = (((ang - arc.a0) % TAU) + TAU) % TAU;
+        const inside = arc.sweep >= 0 ? along <= arc.sweep : along - TAU >= arc.sweep;
+        if (inside) best = Math.max(best, arc.cx * dx + arc.cy * dy + arc.r * len);
+      } else best = Math.max(best, seg.via[0] * dx + seg.via[1] * dy);
+    }
+    from = seg.to;
+  }
+  return best;
+}
+
+/** The farthest the unturned shape (local frame) reaches in direction u: max of u·p. */
+function localSupport(f: Feature, u: Vec3): number {
+  const up = (h: number) => Math.max(0, u.z * h);
+  const flat = Math.hypot(u.x, u.y);
+  switch (f.kind) {
+    case 'box':
+      return (Math.abs(u.x) * f.size.x) / 2 + (Math.abs(u.y) * f.size.y) / 2 + up(f.size.z);
+    case 'cylinder':
+      return (f.diameter / 2) * flat + up(f.height);
+    case 'cone':
+      return Math.max((f.bottomDiameter / 2) * flat, (f.topDiameter / 2) * flat + u.z * f.height);
+    case 'sphere': {
+      const r = f.diameter / 2;
+      return u.z * r + r * Math.hypot(u.x, u.y, u.z);
+    }
+    case 'text': {
+      // The box around the word's ink (the letters' own outlines are only known to the engine).
+      const ink = textInkBox(f.text, f.size);
+      return (
+        Math.abs(u.x) * ink.halfWidth + Math.max(u.y * ink.minY, u.y * ink.maxY) + up(f.thickness)
+      );
+    }
+    case 'outline':
+      return outlineSupport(f.shape, u.x, u.y) + up(f.height);
+  }
+}
+
+/** Where the shape is: local → world. Not turned: just the position. */
+export function shapeFrame(f: Feature): Frame {
+  const rot = rotOf(f);
+  const p = f.position;
+  if (!rot) return { m: IDENTITY, t: { x: p.x, y: p.y, z: p.z } };
+  const m = rotMatrix(rot);
+  const half = featureHeight(f) / 2;
+  // The turned shape around its middle: its lowest point relative to the middle.
+  const down = { x: -m[6], y: -m[7], z: -m[8] }; // Rᵀ · (0, 0, −1)
+  const below = localSupport(f, down) - down.z * half;
+  const cz = p.z + below; // the middle, so that the lowest point is at p.z
+  return { m, t: { x: p.x - m[2] * half, y: p.y - m[5] * half, z: cz - m[8] * half } };
+}
+
+/** The middle of the shape (of its unturned box), in the world. */
+export function featureCenter(f: Feature): Vec3 {
+  const h = featureHeight(f);
+  if (!isRotated(f)) return { x: f.position.x, y: f.position.y, z: f.position.z + h / 2 };
+  const fr = shapeFrame(f);
+  const c = mulVec(fr.m, { x: 0, y: 0, z: h / 2 });
+  return { x: c.x + fr.t.x, y: c.y + fr.t.y, z: c.z + fr.t.z };
+}
+
+/** A world point in the shape's own frame (relative to its unturned bottom middle). */
+export function toLocal(fr: Frame, pt: Vec3): Vec3 {
+  const d = { x: pt.x - fr.t.x, y: pt.y - fr.t.y, z: pt.z - fr.t.z };
+  return mulVec(transpose(fr.m), d);
+}
+
+function turnedBounds(f: Feature): Box3 {
+  const fr = shapeFrame(f);
+  const mt = transpose(fr.m);
+  const axis = (e: Vec3) => {
+    const u = mulVec(mt, e);
+    const neg = { x: -u.x, y: -u.y, z: -u.z };
+    const off = dot(e, fr.t);
+    return [off - localSupport(f, neg), off + localSupport(f, u)] as const;
+  };
+  const [x0, x1] = axis({ x: 1, y: 0, z: 0 });
+  const [y0, y1] = axis({ x: 0, y: 1, z: 0 });
+  const [, z1] = axis({ x: 0, y: 0, z: 1 });
+  // The lowest point is exactly where the shape stands (shapeFrame puts it there).
+  return { min: { x: x0, y: y0, z: f.position.z }, max: { x: x1, y: y1, z: z1 } };
+}
+
 export function featureBounds(f: Feature): Box3 {
+  if (isRotated(f)) return turnedBounds(f);
   const h = halfWidths(f);
   const p = f.position;
   return {
@@ -83,10 +200,16 @@ export function featureBounds(f: Feature): Box3 {
 
 /** Is the point on or inside the shape, give or take `eps` mm? */
 export function featureContains(f: Feature, pt: Vec3, eps = 0.05): boolean {
+  if (isRotated(f)) {
+    const q = toLocal(shapeFrame(f), pt);
+    return localContains(f, q.x, q.y, q.z, eps);
+  }
   const p = f.position;
-  const dx = pt.x - p.x;
-  const dy = pt.y - p.y;
-  const dz = pt.z - p.z;
+  return localContains(f, pt.x - p.x, pt.y - p.y, pt.z - p.z, eps);
+}
+
+/** The containment test in the shape's own frame. */
+function localContains(f: Feature, dx: number, dy: number, dz: number, eps: number): boolean {
   switch (f.kind) {
     case 'box':
       return (
@@ -133,6 +256,15 @@ export function solidAt(tree: FeatureTree, pt: Vec3, eps = 0.05, normal?: Vec3):
   for (let i = tree.features.length - 1; i >= 0; i--) {
     const f = tree.features[i]!;
     if (f.mode !== 'solid' || !featureContains(f, pt, eps)) continue;
+    if (normal && f.kind !== 'sphere' && isRotated(f)) {
+      // The same rule in the shape's own frame: its own bottom and top.
+      const fr = shapeFrame(f);
+      const q = toLocal(fr, pt);
+      const n = mulVec(transpose(fr.m), normal);
+      if (n.z > 0.5 && Math.abs(q.z) <= eps) continue;
+      if (n.z < -0.5 && Math.abs(q.z - featureHeight(f)) <= eps) continue;
+      return f;
+    }
     if (normal && f.kind !== 'sphere') {
       if (normal.z > 0.5 && Math.abs(pt.z - f.position.z) <= eps) continue;
       if (normal.z < -0.5 && Math.abs(pt.z - (f.position.z + featureHeight(f))) <= eps) continue;

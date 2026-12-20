@@ -3,7 +3,8 @@
 // Node tests run the real kernel. Never throws: problems come back as errors.
 import { measureVolume } from 'replicad';
 import type { Feature, FeatureTree } from '../model/featureTree';
-import { featureBounds, solidAt, type Box3 } from '../model/geometry';
+import { featureBounds, solidAt, type Box3, type Frame } from '../model/geometry';
+import { mulVec, transpose } from '../model/rotation';
 import { MESSAGES, type FeatureError } from '../model/validate';
 import { write3mf, writeStl } from '../print/formats';
 import { placeOnBed, prepareForPrint, faceOutwards, type TriMesh } from '../print/mesh';
@@ -48,13 +49,33 @@ function overlapVolume(a: Box3, b: Box3): number {
   );
 }
 
+/** A shape's box after teen mode's "Turn part" (the box around its turned corners). */
+function turnedBox(b: Box3, turn: Frame | undefined): Box3 {
+  if (!turn) return b;
+  const xs: number[] = [];
+  const ys: number[] = [];
+  const zs: number[] = [];
+  for (const x of [b.min.x, b.max.x])
+    for (const y of [b.min.y, b.max.y])
+      for (const z of [b.min.z, b.max.z]) {
+        const p = mulVec(turn.m, { x, y, z });
+        xs.push(p.x + turn.t.x);
+        ys.push(p.y + turn.t.y);
+        zs.push(p.z + turn.t.z);
+      }
+  return {
+    min: { x: Math.min(...xs), y: Math.min(...ys), z: Math.min(...zs) },
+    max: { x: Math.max(...xs), y: Math.max(...ys), z: Math.max(...zs) },
+  };
+}
+
 /** The solid shape of the build that a separate piece is mostly made of. */
-function featureForBox(tree: FeatureTree, box: Box3): string {
+function featureForBox(tree: FeatureTree, box: Box3, turn?: Frame): string {
   let best = '';
   let bestOverlap = -1;
   for (const f of tree.features) {
     if (f.mode !== 'solid') continue;
-    const o = overlapVolume(featureBounds(f), box);
+    const o = overlapVolume(turnedBox(featureBounds(f), turn), box);
     if (o > bestOverlap) {
       bestOverlap = o;
       best = f.id;
@@ -91,7 +112,10 @@ export function findThinWalls(
   tree: FeatureTree,
   rawMesh: TriMesh,
   limit = MIN_WALL_MM - WALL_SLACK_MM,
+  /** Teen mode's "Turn part", when the mesh was turned: points are turned back to find shapes. */
+  turn?: Frame,
 ): ThinSpot[] {
+  const back = turn ? transpose(turn.m) : null;
   const mesh = faceOutwards(rawMesh);
   const v = mesh.vertices;
   const t = mesh.triangles;
@@ -172,7 +196,11 @@ export function findThinWalls(
     }
     if (bestJ < 0 || bestT >= limit) continue;
     if (nx[i]! * nx[bestJ]! + ny[i]! * ny[bestJ]! + nz[i]! * nz[bestJ]! > PARALLEL) continue;
-    const owner = solidAt(tree, { x: ox, y: oy, z: oz }, 0.3)?.id ?? '';
+    const at =
+      back && turn
+        ? mulVec(back, { x: ox - turn.t.x, y: oy - turn.t.y, z: oz - turn.t.z })
+        : { x: ox, y: oy, z: oz };
+    const owner = solidAt(tree, at, 0.3)?.id ?? '';
     counts.set(owner, (counts.get(owner) ?? 0) + 1);
     found.set(owner, Math.min(found.get(owner) ?? Infinity, bestT));
   }
@@ -222,10 +250,14 @@ export function analyzeTree(tree: FeatureTree, bed: BedVolume): AnalyzeResult {
       const box = s.boundingBox;
       const [min, max] = box.bounds;
       box.delete();
-      const featureId = featureForBox(tree, {
-        min: { x: min[0], y: min[1], z: min[2] },
-        max: { x: max[0], y: max[1], z: max[2] },
-      });
+      const featureId = featureForBox(
+        tree,
+        {
+          min: { x: min[0], y: min[1], z: min[2] },
+          max: { x: max[0], y: max[1], z: max[2] },
+        },
+        built.turn,
+      );
       const letters = tree.features.some((f) => f.id === featureId && f.kind === 'text');
       pieces.push({ minZ: min[2], maxZ: max[2], featureId, ...(letters ? { letters } : {}) });
       s.delete();
@@ -240,7 +272,7 @@ export function analyzeTree(tree: FeatureTree, bed: BedVolume): AnalyzeResult {
         empty: false,
         size: placed.size,
         pieces,
-        thin: findThinWalls(tree, raw),
+        thin: findThinWalls(tree, raw, undefined, built.turn),
         biggestFeatureId: biggestSolid(tree),
       },
       preview: placed.mesh,

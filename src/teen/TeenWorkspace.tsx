@@ -53,6 +53,8 @@ import { FeaturePanel, KIND_HINT, KIND_TITLE } from './FeaturePanel';
 import { SketchInteraction, type DimAsk, type Pick, type Tool } from './SketchInteraction';
 import { PREMADE_KINDS, PREMADE_LABELS, type PremadeKind } from '../model/premade';
 import { ShapeIcon } from '../workspace/ShapeIcons';
+import { TurnControls } from '../workspace/TurnControls';
+import { layDown, rotOf, stepRot, straighten, turnTree, withoutTurn } from '../model/rotation';
 import { PlanesOverlay, SketchOverlay } from './SketchOverlay';
 import { SketchPanel } from './SketchPanel';
 import {
@@ -235,7 +237,13 @@ export default function TeenWorkspace({
     return editor.subscribe(setEd);
   }, [editor]);
 
-  useEffect(() => client.build(shownTree), [shownTree, client]);
+  // "Turn part" is how the part sits on the print bed: the view shows it turned only in the
+  // Check tab (elsewhere faces, sketches and planes stay in the part's own frame).
+  const viewTree = useMemo(
+    () => (mode.kind === 'check' ? shownTree : withoutTurn(shownTree)),
+    [shownTree, mode.kind],
+  );
+  useEffect(() => client.build(viewTree), [viewTree, client]);
 
   // Undo can take away the sketch being edited, or the item in the panel.
   useEffect(() => {
@@ -830,6 +838,28 @@ export default function TeenWorkspace({
               {formatLength(check.analysis.size.y, unit, 'teen')} ×{' '}
               {formatLength(check.analysis.size.z, unit, 'teen')}
             </p>
+          )}
+          {hasContent(tree) && (
+            <section class="turn-part" data-testid="turn-part">
+              <h3>Turn part</h3>
+              <p class="muted">How it sits on the print bed. The files use this too.</p>
+              <TurnControls
+                rot={rotOf({ rot: tree.turn }) ?? { x: 0, y: 0, z: 0 }}
+                layLabel="Lay it down"
+                onTurn={(axis, dir) => {
+                  track(`turn part ${axis} ${dir > 0 ? '+' : '−'}`);
+                  editor.change(turnTree(editor.tree, (v) => stepRot(v, axis, dir)));
+                }}
+                onLayDown={() => {
+                  track('lay part down');
+                  editor.change(turnTree(editor.tree, layDown));
+                }}
+                onStraighten={() => {
+                  track('straighten part');
+                  editor.change(turnTree(editor.tree, straighten));
+                }}
+              />
+            </section>
           )}
           <button type="button" class="panel-btn primary" onClick={() => setPrintOpen(true)}>
             Export for printing

@@ -16,6 +16,7 @@ import {
   type SizeKey,
 } from '../model/geometry';
 import { formatLength } from '../model/units';
+import { isRotated } from '../model/rotation';
 import type { Unit } from '../state/settings';
 import { heightOnVerticalLine, xOnSidewaysLine, type Ray } from '../view/dragMath';
 import type { Viewer } from '../view/Viewer';
@@ -166,7 +167,10 @@ export function Handles({ only, viewer, feature, tree, unit, change }: Props) {
     },
   });
   const tall = formatLength(featureHeight(feature), unit, 'kid');
-  const show = (name: HandleName) => !only || only.includes(name);
+  // A turned shape keeps only the lift dot: "tall" and "wide" no longer point straight up
+  // and sideways, so those dots would move the wrong way (the −/+ rows still work).
+  const turned = isRotated(feature);
+  const show = (name: HandleName) => (!only || only.includes(name)) && (!turned || name === 'lift');
 
   return (
     <div class="handles">

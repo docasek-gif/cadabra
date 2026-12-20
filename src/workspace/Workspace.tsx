@@ -12,7 +12,8 @@ import type { Guide } from '../lessons/types';
 import { PALETTE } from '../model/colors';
 import type { FeatureTree } from '../model/featureTree';
 import { hasContent } from '../model/teenTree';
-import { featureHeight, stepRow, type SizeKey } from '../model/geometry';
+import { featureCenter, stepRow, type SizeKey } from '../model/geometry';
+import { withoutTurn, type RotAxis } from '../model/rotation';
 import type { EditorSnapshot, ProjectEditor } from '../project/editor';
 import { closeBuild } from '../project/launch';
 import { noteSettled } from '../project/session';
@@ -39,12 +40,15 @@ import {
 import {
   addShape,
   copyShape,
+  layShapeDown,
   removeShape,
   replaceFeature,
   setColor,
   setMode,
   setText,
   shapeName,
+  straightenShape,
+  turnShape,
   type TrayKind,
 } from './actions';
 import { DrawMode } from './DrawMode';
@@ -139,12 +143,13 @@ export default function Workspace({
     settled.current = false;
     setEd(editor.snapshot);
     let last = editor.tree;
-    client.build(last);
+    // A teen part's "Turn part" is only for printing: the kid view shows it as built.
+    client.build(withoutTurn(last));
     return editor.subscribe((s) => {
       setEd(s);
       if (s.project.tree !== last) {
         last = s.project.tree;
-        client.build(last);
+        client.build(withoutTurn(last));
       }
     });
   }, [editor, client]);
@@ -294,8 +299,7 @@ export default function Workspace({
     const f = id ? tree.features.find((x) => x.id === id) : null;
     if (!f || !viewer) return;
     reveal.current = null;
-    const h = featureHeight(f);
-    viewer.ensureVisible({ x: f.position.x, y: f.position.y, z: f.position.z + h / 2 });
+    viewer.ensureVisible(featureCenter(f));
   }, [tree, viewer]);
 
   // Keyboard: undo, redo, delete.
@@ -329,8 +333,7 @@ export default function Workspace({
         const f = live.current.tree.features.find((x) => x.id === id);
         if (!f || !viewer) return null;
         const rect = viewer.canvas.getBoundingClientRect();
-        const h = featureHeight(f);
-        const p = viewer.project({ x: f.position.x, y: f.position.y, z: f.position.z + h / 2 });
+        const p = viewer.project(featureCenter(f));
         return { x: rect.left + p.x, y: rect.top + p.y };
       },
       countModelPixels: () => viewer?.countModelPixels() ?? 0,
@@ -379,6 +382,22 @@ export default function Workspace({
     if (!selected) return;
     track(`size ${key} ${dir > 0 ? '+' : '−'}`);
     change(replaceFeature(tree, stepRow(selected, key, dir, unit)));
+  };
+  // Turning: every tap is its own undo step (no merge key), saved like any change.
+  const onTurn = (axis: RotAxis, dir: 1 | -1) => {
+    if (!selected) return;
+    track(`turn ${axis} ${dir > 0 ? '+' : '−'}`);
+    change(turnShape(tree, selected.id, axis, dir));
+  };
+  const onLayDown = () => {
+    if (!selected) return;
+    track('lay it down');
+    change(layShapeDown(tree, selected.id));
+  };
+  const onStraighten = () => {
+    if (!selected) return;
+    track('straighten');
+    change(straightenShape(tree, selected.id));
   };
   const onCopy = () => {
     if (!selected) return;
@@ -602,6 +621,9 @@ export default function Workspace({
           unit={unit}
           onMode={(m) => selected && change(setMode(tree, selected.id, m))}
           onStep={onStep}
+          onTurn={onTurn}
+          onLayDown={onLayDown}
+          onStraighten={onStraighten}
           onColor={(c) => selected && change(setColor(tree, selected.id, c))}
           onCopy={onCopy}
           onRemove={onRemove}

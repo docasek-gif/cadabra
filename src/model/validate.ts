@@ -4,6 +4,7 @@
 import { FEATURE_KINDS, TREE_VERSION, type Feature, type FeatureTree } from './featureTree';
 import { OUTLINE_MESSAGES, type OutlineProblem } from './outlineBasics';
 import { TEEN_MESSAGES, validateTeenLight, type TeenProblem } from './teenBasics';
+import { rotIsValid } from './rotationBasics';
 
 export const MIN_SIZE_MM = 0.1;
 export const MAX_SIZE_MM = 2000; // about 6½ feet: far bigger than any home printer
@@ -115,7 +116,11 @@ export function validateFeature(f: unknown): FeatureError | null {
   const pos = checkVec(f.position, false);
   if (pos) return fail(id, pos);
   const size = sizeErrors(f);
-  return size ? fail(id, size) : null;
+  if (size) return fail(id, size);
+  // A turn (Polish 1b): missing is fine; otherwise three finite numbers. Read-back files are
+  // repaired before this (model/repair.ts), so this only catches damage made in memory.
+  if ('rot' in f && f.rot !== undefined && !rotIsValid(f.rot)) return fail(id, 'not-a-number');
+  return null;
 }
 
 /** Every problem in the tree, one per broken feature. Empty list = all good. */
@@ -137,5 +142,8 @@ export function validateTree(tree: FeatureTree): FeatureError[] {
   }
   // Teen mode's ordered sketches and features (an older app simply never looks at them).
   errors.push(...validateTeenLight(tree as unknown as Rec, seen));
+  // Teen mode's "Turn part" (Polish 1b).
+  const turn = (tree as unknown as Rec).turn;
+  if (turn !== undefined && !rotIsValid(turn)) errors.push(fail('', 'not-a-number'));
   return errors;
 }

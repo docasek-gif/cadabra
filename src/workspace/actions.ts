@@ -16,6 +16,7 @@ import {
 import { featureBounds, findFreeSpot, snapLength } from '../model/geometry';
 import { MM_PER_INCH } from '../model/units';
 import { MAX_SHAPE_NAME } from '../model/repair';
+import { layDown, rotOf, stepRot, straighten, upAfter, type RotAxis } from '../model/rotation';
 import type { Unit } from '../state/settings';
 
 /** Kinds the tray's plain "tap to add" buttons make (drawn shapes come from drawing mode). */
@@ -131,6 +132,37 @@ export function moveShape(
 function widest(f: Feature): number {
   const b = featureBounds(f);
   return Math.max(b.max.x - b.min.x, b.max.y - b.min.y);
+}
+
+// --- Turning (Polish 1b) -------------------------------------------------------------
+// Each is one change (one undo step). The shape keeps its place on the floor: geometry.ts
+// keeps its lowest point at its "Up" height.
+
+/** One tap of − or + on a Turn row (15°). */
+export function turnShape(tree: FeatureTree, id: string, axis: RotAxis, dir: 1 | -1): FeatureTree {
+  const f = tree.features.find((x) => x.id === id);
+  return f ? replaceFeature(tree, stepRot(f, axis, dir)) : tree;
+}
+
+/** "Lay it down": the next quarter turn forward. */
+export function layShapeDown(tree: FeatureTree, id: string): FeatureTree {
+  const f = tree.features.find((x) => x.id === id);
+  return f ? replaceFeature(tree, layDown(f)) : tree;
+}
+
+/** Back to not turned. */
+export function straightenShape(tree: FeatureTree, id: string): FeatureTree {
+  const f = tree.features.find((x) => x.id === id);
+  return f && f.rot ? replaceFeature(tree, straighten(f)) : tree;
+}
+
+/** What "Lay it down" will do next, in words: lay the shape down, or stand it up. */
+export function layDownLabel(f: Feature): 'Lay it down' | 'Stand it up' {
+  const next = rotOf(layDown(f)) ?? { x: 0, y: 0, z: 0 };
+  const up = upAfter(next);
+  // Letters lie flat when they are made, so for them "down" is facing up.
+  const lying = f.kind === 'text' ? Math.abs(up.z) > 0.5 : Math.abs(up.z) < 0.5;
+  return lying ? 'Lay it down' : 'Stand it up';
 }
 
 /** The shape's display name (old files may have none). */

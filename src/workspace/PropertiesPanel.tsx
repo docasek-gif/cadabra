@@ -8,13 +8,18 @@ import { rowLimits, sizeRows, type SizeKey } from '../model/geometry';
 import { formatLength } from '../model/units';
 import type { Unit } from '../state/settings';
 import { CopyIcon, MinusIcon, PlusIcon, TrashIcon } from '../components/Icons';
-import { shapeName } from './actions';
+import { isRotated, rotOf, type RotAxis } from '../model/rotation';
+import { layDownLabel, shapeName } from './actions';
+import { TurnControls, TurnIcon } from './TurnControls';
 
 interface Props {
   feature: Feature | null;
   unit: Unit;
   onMode: (m: 'solid' | 'hole') => void;
   onStep: (key: SizeKey, dir: 1 | -1) => void;
+  onTurn: (axis: RotAxis, dir: 1 | -1) => void;
+  onLayDown: () => void;
+  onStraighten: () => void;
   onColor: (id: string) => void;
   onCopy: () => void;
   onRemove: () => void;
@@ -96,12 +101,18 @@ export function PropertiesPanel({
   unit,
   onMode,
   onStep,
+  onTurn,
+  onLayDown,
+  onStraighten,
   onColor,
   onCopy,
   onRemove,
   onText,
   focusId,
 }: Props) {
+  // "Turn" swaps the size rows and colors for the turn rows (the panel keeps its size).
+  // Picking another shape closes it again. (Hooks stay above the early return.)
+  const [turnFor, setTurnFor] = useState<string | null>(null);
   if (!feature) {
     return (
       <aside class="props props-empty" data-testid="props" aria-label="Shape settings">
@@ -111,9 +122,24 @@ export function PropertiesPanel({
     );
   }
   const color = colorIdOf(feature);
+  const turning = turnFor === feature.id;
+  const rot = rotOf(feature) ?? { x: 0, y: 0, z: 0 };
   return (
     <aside class="props" data-testid="props" aria-label="Shape settings">
-      <h2 data-testid="props-name">{shapeName(feature)}</h2>
+      <div class="props-head">
+        <h2 data-testid="props-name">{shapeName(feature)}</h2>
+        <button
+          type="button"
+          class={`turn-btn ${isRotated(feature) ? 'turned' : ''}`}
+          aria-label="Turn"
+          aria-pressed={turning}
+          data-testid="turn-button"
+          onClick={() => setTurnFor(turning ? null : feature.id)}
+        >
+          <TurnIcon size={26} />
+          <span>Turn</span>
+        </button>
+      </div>
 
       {feature.kind === 'text' && (
         <WordBox
@@ -139,6 +165,54 @@ export function PropertiesPanel({
         </button>
       </div>
 
+      {turning && (
+        <TurnControls
+          rot={rot}
+          layLabel={layDownLabel(feature)}
+          onTurn={onTurn}
+          onLayDown={onLayDown}
+          onStraighten={onStraighten}
+          onDone={() => setTurnFor(null)}
+        />
+      )}
+
+      {!turning && (
+        <SizesAndColors
+          feature={feature}
+          unit={unit}
+          color={color}
+          onStep={onStep}
+          onColor={onColor}
+        />
+      )}
+
+      <div class="props-actions">
+        <button type="button" class="copy-btn" onClick={onCopy}>
+          <CopyIcon size={22} /> Copy
+        </button>
+        <button type="button" class="remove-btn" onClick={onRemove}>
+          <TrashIcon size={22} /> Remove
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+function SizesAndColors({
+  feature,
+  unit,
+  color,
+  onStep,
+  onColor,
+}: {
+  feature: Feature;
+  unit: Unit;
+  color: string;
+  onStep: (key: SizeKey, dir: 1 | -1) => void;
+  onColor: (id: string) => void;
+}) {
+  return (
+    <>
       <div class="size-rows">
         {sizeRows(feature).map((row) => {
           const { min, max } = rowLimits(feature, row.key);
@@ -185,15 +259,6 @@ export function PropertiesPanel({
           />
         ))}
       </div>
-
-      <div class="props-actions">
-        <button type="button" class="copy-btn" onClick={onCopy}>
-          <CopyIcon size={22} /> Copy
-        </button>
-        <button type="button" class="remove-btn" onClick={onRemove}>
-          <TrashIcon size={22} /> Remove
-        </button>
-      </div>
-    </aside>
+    </>
   );
 }

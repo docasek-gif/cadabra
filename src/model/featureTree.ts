@@ -5,6 +5,7 @@
 // All lengths are millimeters. `position` is the center of the shape's bottom,
 // so a shape at z = 0 sits on the floor. Z points up.
 
+import type { Rot } from './rotationBasics';
 import type { TeenItem } from './teenTypes';
 
 export type Vec3 = { x: number; y: number; z: number };
@@ -19,6 +20,11 @@ interface FeatureBase {
   color?: string;
   mode: SolidOrHole;
   position: Vec3;
+  /**
+   * How the shape is turned, in degrees (rotation.ts). Missing = not turned. When turned,
+   * `position.z` is still where its lowest point is (geometry.ts `shapeFrame`).
+   */
+  rot?: Rot;
 }
 
 export interface BoxFeature extends FeatureBase {
@@ -107,6 +113,12 @@ export interface FeatureTree {
   teen?: TeenItem[];
   /** The rollback bar: how many of `teen` are built. Missing = all of them. */
   rollback?: number;
+  /**
+   * Teen mode's "Turn part": how the whole finished part sits on the print bed (degrees,
+   * rotation.ts). Used by the print check and the files, and shown in the teen Check tab.
+   * Missing = as built.
+   */
+  turn?: Rot;
 }
 
 export function emptyTree(): FeatureTree {
@@ -131,6 +143,7 @@ function base(opts: Partial<FeatureBase>): FeatureBase {
     ...(opts.color === undefined ? {} : { color: opts.color }),
     mode: opts.mode ?? 'solid',
     position: { ...(opts.position ?? ORIGIN) },
+    ...(opts.rot === undefined ? {} : { rot: { ...opts.rot } }),
   };
 }
 
