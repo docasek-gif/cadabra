@@ -5,6 +5,8 @@
 // All lengths are millimeters. `position` is the center of the shape's bottom,
 // so a shape at z = 0 sits on the floor. Z points up.
 
+import type { TeenItem } from './teenTypes';
+
 export type Vec3 = { x: number; y: number; z: number };
 
 /** A solid adds material. A hole cuts it away. */
@@ -97,6 +99,14 @@ export interface FeatureTree {
   features: Feature[];
   /** The drawing in progress, if any. The engine ignores it. */
   draft?: Draft;
+  /**
+   * Teen mode's sketches and features, applied in order (teenTypes.ts). Missing = none.
+   * Combining: the kid solids are joined first, then these are applied in order, then the
+   * kid holes cut everything (so a kid-only tree builds exactly as before).
+   */
+  teen?: TeenItem[];
+  /** The rollback bar: how many of `teen` are built. Missing = all of them. */
+  rollback?: number;
 }
 
 export function emptyTree(): FeatureTree {

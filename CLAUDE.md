@@ -7,7 +7,14 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 **Milestones 1–7 (kid mode v1): complete** (tags `m2-done` … `m7-done`; merged to `main` locally, NOT pushed).
 **Next: Milestone 8 (Teen mode: sketch and features)** on branch `milestone-8-teen-sketch`, built by an `opus` subagent.
-Coordinator's gate re-runs: M4 — 139 unit, 5/5 e2e runs (68/68); M5 — 191 unit, 4/4 e2e runs (82/82); M6 — 307 unit, 5/5 e2e runs (110/110); M7 — 366 unit, 5/5 e2e runs (128/128); lint, typecheck, prettier, build green each time.
+
+**M8 progress (keep current; a fresh session picks up from here):**
+
+- Plan: teen items live in `tree.teen` (ordered list: sketch, extrude, cut, revolve; `src/model/teenTypes.ts`) and `tree.rollback` (how many are built; missing = all). Kid shapes stay in `tree.features`. Combine: kid solids joined → teen features in order → kid holes cut everything (kid-only trees build exactly as before). Versions stay 1; an older app keeps unknown tree fields (readProject clones the tree), so it opens a teen file showing only kid shapes, never crashes.
+- Sketch = points with ids + entities (line, arc a→b with r/ccw/big, circle) + `cons` (h/v; M11 adds more) + `dims` (len, r, dx, dy). Sizes are applied by a per-axis weighted union-find (`sketchSolve.ts`), not a general solver; missing sizes = free groups per axis + unsized radii. Face sketches store the captured plane (origin, normal, x dir), never a kernel face id.
+- Done (committed): `teenTypes.ts`, `sketchGeom.ts`, `sketchSolve.ts`, `sketchEdit.ts` (+ `tests/unit/sketch.test.ts`).
+- To do next: profiles/validation (`sketchProfile.ts`), tree editing (`teenTree.ts`: rollback, insert, delete with dependents), light validation + repair in `validate.ts`/`repair.ts`, engine (`engine/teenCore.ts`, wired into `core.ts buildShape`, fallback model on failure), teen workspace UI (`src/teen/`, lazy chunk), App/Home wiring, unit + engine + e2e tests, screenshots, measurements, docs.
+  Coordinator's gate re-runs: M4 — 139 unit, 5/5 e2e runs (68/68); M5 — 191 unit, 4/4 e2e runs (82/82); M6 — 307 unit, 5/5 e2e runs (110/110); M7 — 366 unit, 5/5 e2e runs (128/128); lint, typecheck, prettier, build green each time.
 
 **Still for the owner (real-world checks Claude can't do):**
 
