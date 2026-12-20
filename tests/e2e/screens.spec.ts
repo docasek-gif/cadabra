@@ -6,6 +6,8 @@ import { pencilCup } from '../../src/model/samples';
 import { newProject, projectToFile } from '../../src/project/project';
 import { add, dragTo, press, shapes, stepNum } from '../helpers/lessonUi';
 import { addCircle, newSketch, setDim } from '../../src/model/sketchEdit';
+import { addPremade } from '../../src/model/sketchEdit';
+import { BASE_PLANES } from '../../src/model/sketchGeom';
 import type { SketchPlane } from '../../src/model/teenTypes';
 import { cut, extrude, ok, rectSketch, teenTree } from '../helpers/teen';
 
@@ -486,4 +488,116 @@ test('M8 shortcuts list', async ({ page }) => {
   await page.getByTestId('shortcuts').click();
   await expect(page.getByTestId('keys-sheet')).toBeVisible();
   await page.screenshot(shot('m8-shortcuts'));
+});
+
+// --- Polish 1a: ready-made flat shapes ----------------------------------------------------
+
+test('Polish 1a kid Draw: the shape picker is open', async ({ page }) => {
+  await startDrawing(page);
+  await page.getByTestId('tool-shapes').click();
+  await expect(page.getByTestId('shape-row')).toBeVisible();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(500);
+  await page.screenshot(shot('polish1a-draw-shape-picker'));
+});
+
+test('Polish 1a kid Draw: a hexagon placed, with its size dot', async ({ page }) => {
+  await startDrawing(page);
+  await page.getByTestId('tool-shapes').click();
+  await page.getByTestId('shape-hexagon').click();
+  await expect(page.getByTestId('draw-note')).toContainText('Shape placed');
+  await expect
+    .poll(() => page.evaluate(() => window.__cadabraWs?.snapshot().model?.volume ?? 0), {
+      timeout: 90_000,
+    })
+    .toBeGreaterThan(0);
+  await page.waitForTimeout(800);
+  await page.mouse.move(5, 5);
+  await page.screenshot(shot('polish1a-draw-hexagon'));
+});
+
+test('Polish 1a kid Draw: a pentagon made bigger and pulled up', async ({ page }) => {
+  await startDrawing(page);
+  await page.getByTestId('tool-shapes').click();
+  await page.getByTestId('shape-pentagon').click();
+  const h = (await page.locator('.size-handle').boundingBox())!;
+  const a = { x: h.x + h.width / 2, y: h.y + h.height / 2 };
+  const to = await mmPoint(page, 63.5, 0); // 5 in across
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, a.y, { steps: 8 });
+  await page.mouse.up();
+  await page.getByTestId('pull-plus').click();
+  await page.getByTestId('pull-plus').click();
+  await expect(page.getByTestId('pull-size')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => window.__cadabraWs?.snapshot().model?.volume ?? 0), {
+      timeout: 90_000,
+    })
+    .toBeGreaterThan(40000);
+  await page.waitForTimeout(1000);
+  await page.mouse.move(5, 5);
+  await page.screenshot(shot('polish1a-draw-pulled-up'));
+});
+
+/** A teen sketch of a ready-made rectangle (2½ × 1½ in) that is not yet placed from the origin. */
+test('Polish 1a teen sketch: a rectangle and its sizes', async ({ page }) => {
+  const IN = 25.4;
+  const sk = ok(
+    addPremade(
+      newSketch('s1', 'Sketch 1', BASE_PLANES.top, { base: 'top' }),
+      { kind: 'rectangle', w: 2.5 * IN, h: 1.5 * IN },
+      [1.75 * IN, 1 * IN],
+    ),
+  );
+  // A part with nothing built yet (only a sketch), so wait for the engine, not for a model.
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'cadabra.settings.v1',
+      JSON.stringify({ mode: 'teen', unit: 'in', printer: 'bambu-p1s', drawUnlocked: false }),
+    ),
+  );
+  await page.goto('./');
+  const p = newProject({ name: 'Rectangle', tree: teenTree(sk) });
+  await page.getByTestId('open-file').setInputFiles(fileOf('x.cadabra', projectToFile(p)));
+  await expect(page.getByTestId('teen-workspace')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => window.__cadabraTeen?.snapshot().status ?? null), {
+      timeout: 90_000,
+    })
+    .toBe('ready');
+  await page.getByTestId('tree-s1').click();
+  await page.getByTestId('edit-sketch').click();
+  await expect(page.getByTestId('missing-pill')).toContainText('2 sizes missing');
+  await page.getByTestId('tool-shapes').click();
+  await expect(page.getByTestId('shape-bar')).toBeVisible();
+  await page.getByTestId('shape-rectangle').click();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('polish1a-teen-rectangle'));
+});
+
+test('Polish 1a teen part: a hexagon cut through a block', async ({ page }) => {
+  const IN = 25.4;
+  const top = { o: [0, 0, 0.75 * IN], n: [0, 0, 1], x: [1, 0, 0] } as SketchPlane;
+  const hex = ok(
+    addPremade(
+      newSketch('s2', 'Sketch 2', top, { face: 'top' }),
+      { kind: 'hexagon', side: 0.75 * IN },
+      [1.75 * IN, 1.25 * IN],
+    ),
+  );
+  await openTeen(
+    page,
+    teenTree(
+      rectSketch('s1', 3.5 * IN, 2.5 * IN),
+      extrude('x1', 's1', 0.75 * IN, { name: 'Extrude 1' }),
+      hex,
+      cut('c1', 's2'),
+    ),
+  );
+  await page.waitForTimeout(1000);
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('polish1a-teen-polygon-cut'));
 });

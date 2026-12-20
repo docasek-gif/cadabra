@@ -1,0 +1,163 @@
+{
+ "app": "Cadabra",
+ "format": 1,
+ "savedWith": "0.1.0",
+ "name": "Old m7 build (teacher steps)",
+ "createdAt": 1700000300000,
+ "updatedAt": 1700000300000,
+ "rev": 4,
+ "tree": {
+  "version": 1,
+  "features": [
+   {
+    "id": "fmxw5toup1iejj",
+    "name": "Cup",
+    "mode": "solid",
+    "position": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "kind": "cylinder",
+    "diameter": 76.19999999999999,
+    "height": 101.6
+   },
+   {
+    "id": "fmxw5toup2tuu5",
+    "name": "Inside",
+    "mode": "hole",
+    "position": {
+     "x": 0,
+     "y": 0,
+     "z": 6.35
+    },
+    "kind": "cylinder",
+    "diameter": 63.5,
+    "height": 101.6
+   },
+   {
+    "id": "fmxw5toup35blh",
+    "name": "Word",
+    "color": "pink",
+    "mode": "solid",
+    "position": {
+     "x": 0,
+     "y": -80,
+     "z": 0
+    },
+    "kind": "text",
+    "text": "Hi",
+    "size": 25.4,
+    "thickness": 6.35
+   },
+   {
+    "id": "fmxw5toup4bf8y",
+    "name": "Hook",
+    "color": "blue",
+    "mode": "solid",
+    "position": {
+     "x": 120,
+     "y": 0,
+     "z": 0
+    },
+    "kind": "outline",
+    "shape": {
+     "type": "path",
+     "start": [
+      -20,
+      -10
+     ],
+     "segs": [
+      {
+       "t": "line",
+       "to": [
+        20,
+        -10
+       ]
+      },
+      {
+       "t": "curve",
+       "to": [
+        20,
+        10
+       ],
+       "via": [
+        30,
+        0
+       ]
+      },
+      {
+       "t": "line",
+       "to": [
+        -20,
+        10
+       ]
+      },
+      {
+       "t": "line",
+       "to": [
+        -20,
+        -10
+       ]
+      }
+     ]
+    },
+    "height": 12.7
+   }
+  ]
+ },
+ "past": [
+  {
+   "version": 1,
+   "features": [
+    {
+     "id": "fmxw5toup1iejj",
+     "name": "Cup",
+     "mode": "solid",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "kind": "cylinder",
+     "diameter": 76.19999999999999,
+     "height": 101.6
+    },
+    {
+     "id": "fmxw5toup2tuu5",
+     "name": "Inside",
+     "mode": "hole",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 6.35
+     },
+     "kind": "cylinder",
+     "diameter": 63.5,
+     "height": 101.6
+    }
+   ]
+  }
+ ],
+ "future": [],
+ "teacher": {
+  "title": "Cup and name",
+  "steps": [
+   {
+    "title": "Make a cup",
+    "text": "Build a cup with a {3 in} tube.",
+    "check": {
+     "type": "has",
+     "kind": "cylinder",
+     "count": 2
+    }
+   },
+   {
+    "text": "Tap I did it when you are done.",
+    "check": {
+     "type": "confirm"
+    }
+   }
+  ]
+ }
+}

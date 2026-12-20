@@ -1,0 +1,24 @@
+// @vitest-environment node
+import { beforeAll, it } from "vitest";
+import { writeFileSync } from "node:fs";
+import opencascade from "replicad-opencascadejs";
+import { setOC } from "replicad";
+import { buildTree } from "../../src/engine/core";
+import { newProject, projectToFile } from "../../src/project/project";
+
+import { box, cylinder, sphere, cone } from "../../src/model/featureTree";
+beforeAll(async () => { setOC(await opencascade()); }, 60000);
+it("writes the m3 file", () => {
+  const f1 = box({ name: "Base", size: { x: 50.8, y: 50.8, z: 25.4 }, position: { x: 0, y: 0, z: 0 } });
+  const f2 = cylinder({ name: "Tower", diameter: 25.4, height: 50.8, position: { x: 0, y: 0, z: 25.4 } });
+  const f3 = cylinder({ name: "Hole", diameter: 12.7, height: 60, mode: "hole", position: { x: 0, y: 0, z: 10 } });
+  const f4 = sphere({ name: "Ball", diameter: 25.4, position: { x: 50.8, y: 0, z: 0 } });
+  const f5 = cone({ name: "Hat", bottomDiameter: 25.4, topDiameter: 0, height: 25.4, position: { x: 0, y: 0, z: 76.2 } });
+  const steps = [{version:1 as const,features:[]},{version:1 as const,features:[f1]},{version:1 as const,features:[f1,f2]},{version:1 as const,features:[f1,f2,f3]},{version:1 as const,features:[f1,f2,f3,f4]}];
+  const tree = { version: 1 as const, features: [f1, f2, f3, f4, f5] };
+  const p = { ...newProject({ name: "Old m3 build", tree, now: 1700000000000 }), past: steps, rev: 6 };
+  const r = buildTree(tree);
+  if (!r.ok) throw new Error("build failed");
+  writeFileSync("C:/CADabra/tests/fixtures/old-files/m3.cadabra", projectToFile(p));
+  writeFileSync("C:/CADabra/tests/fixtures/old-files/m3.meta.json", JSON.stringify({ tag: "m3-done", volume: r.model.volume, features: 5, undoSteps: 5 }, null, 1));
+});

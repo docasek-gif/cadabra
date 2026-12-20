@@ -1,0 +1,250 @@
+{
+ "app": "Cadabra",
+ "format": 1,
+ "savedWith": "0.1.0",
+ "name": "Old m3 build",
+ "createdAt": 1700000000000,
+ "updatedAt": 1700000000000,
+ "rev": 6,
+ "tree": {
+  "version": 1,
+  "features": [
+   {
+    "id": "fmxw5t1z81erz8",
+    "name": "Base",
+    "mode": "solid",
+    "position": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "kind": "box",
+    "size": {
+     "x": 50.8,
+     "y": 50.8,
+     "z": 25.4
+    }
+   },
+   {
+    "id": "fmxw5t1z82afww",
+    "name": "Tower",
+    "mode": "solid",
+    "position": {
+     "x": 0,
+     "y": 0,
+     "z": 25.4
+    },
+    "kind": "cylinder",
+    "diameter": 25.4,
+    "height": 50.8
+   },
+   {
+    "id": "fmxw5t1z83ozz4",
+    "name": "Hole",
+    "mode": "hole",
+    "position": {
+     "x": 0,
+     "y": 0,
+     "z": 10
+    },
+    "kind": "cylinder",
+    "diameter": 12.7,
+    "height": 60
+   },
+   {
+    "id": "fmxw5t1z843cqg",
+    "name": "Ball",
+    "mode": "solid",
+    "position": {
+     "x": 50.8,
+     "y": 0,
+     "z": 0
+    },
+    "kind": "sphere",
+    "diameter": 25.4
+   },
+   {
+    "id": "fmxw5t1z85z9xi",
+    "name": "Hat",
+    "mode": "solid",
+    "position": {
+     "x": 0,
+     "y": 0,
+     "z": 76.2
+    },
+    "kind": "cone",
+    "bottomDiameter": 25.4,
+    "topDiameter": 0,
+    "height": 25.4
+   }
+  ]
+ },
+ "past": [
+  {
+   "version": 1,
+   "features": []
+  },
+  {
+   "version": 1,
+   "features": [
+    {
+     "id": "fmxw5t1z81erz8",
+     "name": "Base",
+     "mode": "solid",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "kind": "box",
+     "size": {
+      "x": 50.8,
+      "y": 50.8,
+      "z": 25.4
+     }
+    }
+   ]
+  },
+  {
+   "version": 1,
+   "features": [
+    {
+     "id": "fmxw5t1z81erz8",
+     "name": "Base",
+     "mode": "solid",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "kind": "box",
+     "size": {
+      "x": 50.8,
+      "y": 50.8,
+      "z": 25.4
+     }
+    },
+    {
+     "id": "fmxw5t1z82afww",
+     "name": "Tower",
+     "mode": "solid",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 25.4
+     },
+     "kind": "cylinder",
+     "diameter": 25.4,
+     "height": 50.8
+    }
+   ]
+  },
+  {
+   "version": 1,
+   "features": [
+    {
+     "id": "fmxw5t1z81erz8",
+     "name": "Base",
+     "mode": "solid",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "kind": "box",
+     "size": {
+      "x": 50.8,
+      "y": 50.8,
+      "z": 25.4
+     }
+    },
+    {
+     "id": "fmxw5t1z82afww",
+     "name": "Tower",
+     "mode": "solid",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 25.4
+     },
+     "kind": "cylinder",
+     "diameter": 25.4,
+     "height": 50.8
+    },
+    {
+     "id": "fmxw5t1z83ozz4",
+     "name": "Hole",
+     "mode": "hole",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 10
+     },
+     "kind": "cylinder",
+     "diameter": 12.7,
+     "height": 60
+    }
+   ]
+  },
+  {
+   "version": 1,
+   "features": [
+    {
+     "id": "fmxw5t1z81erz8",
+     "name": "Base",
+     "mode": "solid",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "kind": "box",
+     "size": {
+      "x": 50.8,
+      "y": 50.8,
+      "z": 25.4
+     }
+    },
+    {
+     "id": "fmxw5t1z82afww",
+     "name": "Tower",
+     "mode": "solid",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 25.4
+     },
+     "kind": "cylinder",
+     "diameter": 25.4,
+     "height": 50.8
+    },
+    {
+     "id": "fmxw5t1z83ozz4",
+     "name": "Hole",
+     "mode": "hole",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 10
+     },
+     "kind": "cylinder",
+     "diameter": 12.7,
+     "height": 60
+    },
+    {
+     "id": "fmxw5t1z843cqg",
+     "name": "Ball",
+     "mode": "solid",
+     "position": {
+      "x": 50.8,
+      "y": 0,
+      "z": 0
+     },
+     "kind": "sphere",
+     "diameter": 25.4
+    }
+   ]
+  }
+ ],
+ "future": []
+}

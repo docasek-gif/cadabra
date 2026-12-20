@@ -2,6 +2,14 @@
 // dragging points, deleting and trimming. Every function is pure: sketch in, new sketch out
 // (or a plain reason why not), so each one can be one undo step.
 import {
+  cornerCount,
+  radiusForSide,
+  regularCorners,
+  sideForRadius,
+  type PremadeKind,
+} from './premade';
+import { MM_PER_INCH } from './units';
+import {
   arcFromThree,
   arcGeom,
   dist2,
@@ -222,7 +230,19 @@ export function setDim(sk: SketchItem, target: NewDim, mm: number): EditResult {
     }
   }
   const r = solveSketch({ ...sk, dims });
-  return r.ok ? { ok: true, sketch: r.sketch, id } : { ok: false, why: SOLVE_MESSAGES[r.reason] };
+  if (r.ok) return { ok: true, sketch: r.sketch, id };
+  // Sides that are all the same length (a ready-made polygon, a rhombus) stay the same
+  // length when one of them is changed. This only runs where the change used to be refused.
+  const was = sk.dims.find((d) => d.id === id);
+  if (r.reason === 'conflict' && was && was.t === 'len' && target.t === 'len') {
+    const same = (d: SkDim) => d.t === 'len' && Math.abs(d.v - was.v) <= 1e-9 * Math.max(1, was.v);
+    if (sk.dims.filter(same).length > 1) {
+      const all = sk.dims.map((d) => (same(d) ? { ...d, v: mm } : d)) as SkDim[];
+      const r2 = solveSketch({ ...sk, dims: all });
+      if (r2.ok) return { ok: true, sketch: r2.sketch, id };
+    }
+  }
+  return { ok: false, why: SOLVE_MESSAGES[r.reason] };
 }
 
 function targetExists(sk: SketchItem, t: NewDim): boolean {
@@ -520,4 +540,126 @@ export function dimsOf(sk: SketchItem, id: string): SkDim[] {
   return sk.dims.filter((d) =>
     d.t === 'dx' || d.t === 'dy' ? d.a === id || d.b === id : d.e === id,
   );
+}
+
+// --- Ready-made shapes ------------------------------------------------------------------------
+
+/**
+ * A ready-made flat shape for the sketch. Regular polygons and the square are sized by their
+ * side; a rectangle by its width and height. All mm.
+ */
+export type ShapeSpec =
+  | { kind: Exclude<PremadeKind, 'square' | 'rectangle'>; side: number }
+  | { kind: 'square'; side: number }
+  | { kind: 'rectangle'; w: number; h: number };
+
+/** The shortest side a ready-made shape may have in a sketch. */
+export const MIN_SHAPE_SIDE = 0.05;
+
+/** The corners (exact, counter-clockwise, bottom-left first) of a shape whose middle is `center`. */
+export function shapeCorners(spec: ShapeSpec, center: P2): P2[] {
+  let local: P2[];
+  if (spec.kind === 'rectangle' || spec.kind === 'square') {
+    const w = spec.kind === 'square' ? spec.side : spec.w;
+    const h = spec.kind === 'square' ? spec.side : spec.h;
+    local = [
+      [-w / 2, -h / 2],
+      [w / 2, -h / 2],
+      [w / 2, h / 2],
+      [-w / 2, h / 2],
+    ];
+  } else {
+    const n = cornerCount(spec.kind)!;
+    local = regularCorners(n, radiusForSide(n, spec.side), true);
+  }
+  return local.map(([x, y]) => [center[0] + x, center[1] + y]);
+}
+
+/**
+ * Put a ready-made shape in the sketch: plain lines with joined ends, a flat bottom edge, and
+ * the sizes that say how big it is (every side of a polygon; width and height of a rectangle;
+ * both sides of a square). How far it is from the origin is left as a missing size.
+ */
+export function addPremade(sk: SketchItem, spec: ShapeSpec, center: P2): EditResult {
+  const sides = spec.kind === 'rectangle' ? [spec.w, spec.h] : [(spec as { side: number }).side];
+  if (!sides.every((v) => Number.isFinite(v) && v >= MIN_SHAPE_SIDE)) {
+    return { ok: false, why: 'That shape is too small.' };
+  }
+  const corners = shapeCorners(spec, center);
+  const n = corners.length;
+  if (!hasEntityRoom(sk, n)) return { ok: false, why: FULL };
+  let s = sk;
+  const ids: string[] = [];
+  for (const at of corners) {
+    const p = ensurePoint(s, { at });
+    if (!p)
+      return {
+        ok: false,
+        why: corners.every(
+          (c) => Math.abs(c[0]) <= MAX_SKETCH_COORD && Math.abs(c[1]) <= MAX_SKETCH_COORD,
+        )
+          ? FULL
+          : 'That would put part of the sketch too far away.',
+      };
+    s = p[0];
+    ids.push(p[1]);
+  }
+  if (new Set(ids).size !== n) return { ok: false, why: '' };
+  const edge: string[] = [];
+  for (let i = 0; i < n; i++) {
+    const id = nextId(s, 'e');
+    edge.push(id);
+    s = { ...s, entities: [...s.entities, { id, t: 'line', a: ids[i]!, b: ids[(i + 1) % n]! }] };
+  }
+  const flat = spec.kind === 'rectangle' || spec.kind === 'square';
+  for (let i = 0; i < (flat ? 4 : 1); i++) {
+    const t = i % 2 === 0 ? 'h' : 'v';
+    s = { ...s, cons: [...s.cons, { id: nextId(s, 'c'), t, e: edge[i]! }] };
+  }
+  const sized = (e: string, v: number) => {
+    s = { ...s, dims: [...s.dims, { id: nextId(s, 'd'), t: 'len' as const, e, v }] };
+  };
+  if (spec.kind === 'rectangle') {
+    sized(edge[0]!, spec.w);
+    sized(edge[1]!, spec.h);
+  } else if (spec.kind === 'square') {
+    sized(edge[0]!, spec.side);
+    sized(edge[1]!, spec.side);
+  } else {
+    for (const e of edge) sized(e, spec.side);
+  }
+  if (s.dims.length > MAX_SKETCH_DIMS) return { ok: false, why: FULL };
+  return settle(s, edge[0]!);
+}
+
+/**
+ * The size of a ready-made shape in the sketch, from where it was pressed (`center`) and where
+ * the pointer was let go (`pointer`, or null for a plain tap = the default size). Sizes snap to
+ * the sketch grid (1/8 in, or 1 mm).
+ */
+export function planShape(
+  kind: PremadeKind,
+  center: P2,
+  pointer: P2 | null,
+  unit: 'in' | 'mm',
+): ShapeSpec {
+  const g = unit === 'in' ? MM_PER_INCH / 8 : 1;
+  const snap = (v: number) => Math.max(g, Math.round(v / g) * g);
+  const inch = unit === 'in';
+  if (kind === 'rectangle') {
+    if (!pointer) return { kind, w: inch ? 1.5 * MM_PER_INCH : 30, h: inch ? MM_PER_INCH : 20 };
+    return {
+      kind,
+      w: snap(2 * Math.abs(pointer[0] - center[0])),
+      h: snap(2 * Math.abs(pointer[1] - center[1])),
+    };
+  }
+  if (kind === 'square') {
+    if (!pointer) return { kind, side: inch ? MM_PER_INCH : 20 };
+    const half = Math.max(Math.abs(pointer[0] - center[0]), Math.abs(pointer[1] - center[1]));
+    return { kind, side: snap(2 * half) };
+  }
+  const n = cornerCount(kind)!;
+  const r = pointer ? dist2(pointer, center) : inch ? MM_PER_INCH / 2 : 12;
+  return { kind, side: snap(sideForRadius(n, r)) };
 }

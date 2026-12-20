@@ -1,0 +1,26 @@
+// @vitest-environment node
+import { beforeAll, it } from "vitest";
+import { writeFileSync } from "node:fs";
+import { buildTree } from "../../src/engine/core";
+import { newProject, projectToFile } from "../../src/project/project";
+import { box, text, outline } from "../../src/model/featureTree";
+import { pencilCup } from "../../src/model/samples";
+import { teacherGuide } from "../../src/lessons/guideData";
+import { startEngineForTests } from "../helpers/engineSetup";
+beforeAll(startEngineForTests, 60000);
+it("writes the m7 file", () => {
+  const cup = pencilCup();
+  const word = text({ name: "Word", text: "Hi", color: "pink", position: { x: 0, y: -80, z: 0 } });
+  const shape = outline({ name: "Hook", color: "blue", position: { x: 120, y: 0, z: 0 }, height: 12.7,
+    shape: { type: "path", start: [-20, -10], segs: [{ t: "line", to: [20, -10] }, { t: "curve", to: [20, 10], via: [30, 0] }, { t: "line", to: [-20, 10] }, { t: "line", to: [-20, -10] }] } });
+  const tree = { version: 1 as const, features: [...cup.features, word, shape] };
+  const guide = teacherGuide({ title: "Cup and name", steps: [
+    { title: "Make a cup", text: "Build a cup with a {3 in} tube.", check: { type: "has", kind: "cylinder", count: 2 } },
+    { text: "Tap I did it when you are done.", check: { type: "confirm" } },
+  ] } as never, tree);
+  const p = { ...newProject({ name: "Old m7 build (teacher steps)", tree, now: 1700000300000, guide }), past: [{ version: 1 as const, features: cup.features }], rev: 4 };
+  const r = buildTree(tree);
+  if (!r.ok) throw new Error("build failed " + JSON.stringify(r));
+  writeFileSync("C:/CADabra/tests/fixtures/old-files/m7.cadabra", projectToFile(p));
+  writeFileSync("C:/CADabra/tests/fixtures/old-files/m7.meta.json", JSON.stringify({ tag: "m7-done", volume: r.model.volume, features: tree.features.length, undoSteps: p.past.length, teacherSteps: 2 }, null, 1));
+});

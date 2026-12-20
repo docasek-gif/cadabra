@@ -1,0 +1,40 @@
+/* The row of ready-made shapes under the drawing tools (kid Draw). */
+.shape-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+}
+.shape-btn {
+  border: 3px solid transparent;
+  background: #fff7e0;
+  color: var(--ink);
+  border-radius: 18px;
+  min-height: 64px;
+  min-width: 48px;
+  display: grid;
+  place-items: center;
+  gap: 0;
+  font-weight: 700;
+  font-size: 0.85rem;
+  padding: 4px;
+}
+.shape-btn[aria-pressed='true'] {
+  background: #ffe9a8;
+  border-color: #f5a83a;
+}
+.shape-btn:disabled {
+  opacity: 0.45;
+}
+.size-handle {
+  fill: #fff;
+  stroke: #205fcc;
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+  cursor: nwse-resize;
+}
+.size-handle-hit {
+  fill: transparent;
+  cursor: nwse-resize;
+  touch-action: none;
+}

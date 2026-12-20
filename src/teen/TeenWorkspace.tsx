@@ -51,6 +51,8 @@ import { PrintSheet, type PrintCheck } from '../workspace/PrintSheet';
 import { readTeenEdit, writeTeenEdit } from './editFlag';
 import { FeaturePanel, KIND_HINT, KIND_TITLE } from './FeaturePanel';
 import { SketchInteraction, type DimAsk, type Pick, type Tool } from './SketchInteraction';
+import { PREMADE_KINDS, PREMADE_LABELS, type PremadeKind } from '../model/premade';
+import { ShapeIcon } from '../workspace/ShapeIcons';
 import { PlanesOverlay, SketchOverlay } from './SketchOverlay';
 import { SketchPanel } from './SketchPanel';
 import {
@@ -132,6 +134,7 @@ const SKETCH_TOOLS: {
   { tool: 'rect', label: 'Rectangle', key: 'R', icon: <RectIcon /> },
   { tool: 'circle', label: 'Circle', key: 'C', icon: <CircleIcon /> },
   { tool: 'arc', label: 'Arc', key: 'A', icon: <ArcIcon /> },
+  { tool: 'shapes', label: 'Shapes', key: 'P', icon: <ShapeIcon kind="hexagon" size={26} /> },
 ];
 
 const SHORTCUTS: [string, string][] = [
@@ -139,6 +142,7 @@ const SHORTCUTS: [string, string][] = [
   ['E / X / R', 'Extrude / Cut / Revolve'],
   ['V or Esc', 'Select (in a sketch)'],
   ['L / R / C / A', 'Line / Rectangle / Circle / Arc'],
+  ['P', 'Shapes: triangle, square, rectangle, pentagon, hexagon, octagon'],
   ['D', 'Dimension: set a size'],
   ['T', 'Trim: cut off extra'],
   ['Enter', 'Finish sketch'],
@@ -167,6 +171,7 @@ export default function TeenWorkspace({
     return id && findSketch(editor.tree, id) ? { kind: 'sketch', id } : { kind: 'part' };
   });
   const [tool, setTool] = useState<Tool>('line');
+  const [shapeKind, setShapeKind] = useState<PremadeKind>('hexagon');
   const [selection, setSelection] = useState<Pick>(null);
   const [ask, setAsk] = useState<DimAsk | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -204,8 +209,8 @@ export default function TeenWorkspace({
   const sketch = mode.kind === 'sketch' ? findSketch(tree, mode.id) : null;
   const status = useMemo(() => (sketch ? sketchStatus(sketch) : null), [sketch]);
 
-  const live = useRef({ tree, mode, tool, unit, sketch });
-  live.current = { tree, mode, tool, unit, sketch };
+  const live = useRef({ tree, mode, tool, unit, sketch, shapeKind });
+  live.current = { tree, mode, tool, unit, sketch, shapeKind };
 
   const setMode = (m: WsMode) => {
     setWsMode(m);
@@ -303,6 +308,7 @@ export default function TeenWorkspace({
       viewer,
       sketch: () => findSketch(editor.tree, id),
       tool: () => live.current.tool,
+      shape: () => live.current.shapeKind,
       unit: () => live.current.unit,
       commit: (sk, key) => {
         setNote(null);
@@ -509,6 +515,7 @@ export default function TeenWorkspace({
           r: 'rect',
           c: 'circle',
           a: 'arc',
+          p: 'shapes',
           d: 'dim',
           t: 'trim',
         };
@@ -1095,6 +1102,7 @@ export default function TeenWorkspace({
               selection={selection}
               preview={sketchIt.preview}
               pendingPoint={sketchIt.pendingDimPoint}
+              shapeKind={shapeKind}
               unit={unit}
               onAsk={(a) => {
                 setAsk(a);
@@ -1180,6 +1188,35 @@ export default function TeenWorkspace({
               <MinusIcon size={22} />
             </button>
           </div>
+
+          {sketch && tool === 'shapes' && (
+            <div
+              class="shape-bar"
+              role="group"
+              aria-label="Ready-made shapes"
+              data-testid="shape-bar"
+            >
+              {PREMADE_KINDS.map((k) => (
+                <button
+                  type="button"
+                  key={k}
+                  aria-pressed={shapeKind === k}
+                  aria-label={PREMADE_LABELS[k]}
+                  title={PREMADE_LABELS[k]}
+                  data-testid={`shape-${k}`}
+                  onClick={() => {
+                    track(`shape ${k}`);
+                    setShapeKind(k);
+                    interaction.current?.reset();
+                  }}
+                >
+                  <ShapeIcon kind={k} size={26} />
+                  <span>{PREMADE_LABELS[k]}</span>
+                </button>
+              ))}
+              <p class="shape-hint">Tap to place it, or press and drag to size it.</p>
+            </div>
+          )}
 
           {sketch && (
             <p class="where-chip" data-testid="where-chip">

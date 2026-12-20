@@ -9,18 +9,21 @@ import {
   addArc,
   addCircle,
   addLine,
+  addPremade,
   addRect,
   dragPoint,
+  planShape,
   trimAt,
   type EditResult,
   type PRef,
 } from '../model/sketchEdit';
+import type { PremadeKind } from '../model/premade';
 import { MM_PER_INCH } from '../model/units';
 import { ORIGIN_ID, type P2, type SketchItem, type V3 } from '../model/teenTypes';
 import type { Unit } from '../state/settings';
 import type { Viewer } from '../view/Viewer';
 
-export type Tool = 'select' | 'line' | 'rect' | 'circle' | 'arc' | 'dim' | 'trim';
+export type Tool = 'select' | 'line' | 'rect' | 'circle' | 'arc' | 'dim' | 'trim' | 'shapes';
 
 export type Pick = { point: string } | { entity: string } | null;
 
@@ -32,6 +35,8 @@ export interface Preview {
   /** The hover point joins this existing point. */
   snapId: string | null;
   hv: 'h' | 'v' | null;
+  /** Ready-made shapes: the pointer is down and has moved far enough to be a drag (a size). */
+  drag?: boolean;
 }
 
 /** A request to type sizes: one entity, a pair of points, or one point's place. */
@@ -41,6 +46,8 @@ export interface SketchCallbacks {
   viewer: Viewer;
   sketch: () => SketchItem | null;
   tool: () => Tool;
+  /** Which ready-made shape the Shapes tool places. */
+  shape: () => PremadeKind;
   unit: () => Unit;
   commit: (sk: SketchItem, mergeKey?: string) => void;
   select: (p: Pick) => void;
@@ -258,6 +265,12 @@ export class SketchInteraction {
       return false; // empty space: turn the view
     }
     this.down = { x: e.clientX, y: e.clientY, touch };
+    if (tool === 'shapes') {
+      // Pressing puts the middle of the shape here; letting go (or dragging) sizes it.
+      const s = this.snap(e.clientX, e.clientY, touch, null);
+      this.preview = { ...this.preview, placed: s ? [s.at] : [], drag: false };
+      this.cb.changed();
+    }
     return true;
   }
 
@@ -284,6 +297,13 @@ export class SketchInteraction {
       hover: s?.at ?? null,
       snapId: s?.snapId ?? null,
       hv: s?.hv ?? null,
+      ...(tool === 'shapes'
+        ? {
+            drag:
+              this.down !== null &&
+              Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) > 12,
+          }
+        : {}),
     };
     this.cb.changed();
   }
@@ -298,6 +318,10 @@ export class SketchInteraction {
     if (!down) return;
     const tool = this.cb.tool();
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+    if (tool === 'shapes') {
+      this.placeShape(down, e, moved > 12);
+      return;
+    }
     // Press-drag-release with the rectangle and circle tools draws in one go.
     if (moved > 12 && (tool === 'rect' || tool === 'circle') && this.preview.placed.length === 0) {
       this.click(down.x, down.y, down.touch);
@@ -397,6 +421,23 @@ export class SketchInteraction {
       }
       this.finish(addArc(sk, this.startRef!, this.secondRef!, s.at));
     }
+  }
+
+  /** Shapes tool: a tap places the default size, press-drag-release sets the size. */
+  private placeShape(
+    down: { x: number; y: number; touch: boolean },
+    e: PointerEvent,
+    drag: boolean,
+  ) {
+    const sk = this.cb.sketch();
+    if (!sk) return;
+    const center = this.preview.placed[0] ?? this.snap(down.x, down.y, down.touch, null)?.at;
+    if (!center) return;
+    const end = drag ? this.snap(e.clientX, e.clientY, down.touch, null)?.at : null;
+    const spec = planShape(this.cb.shape(), center, end ?? null, this.cb.unit());
+    this.finish(addPremade(sk, spec, center));
+    this.preview = { ...this.preview, drag: false };
+    this.cb.changed();
   }
 
   private startRef: PRef | null = null;
