@@ -5,9 +5,10 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 ## Current milestone
 
-**Milestones 1–5: complete** (tags `m2-done` … `m5-done`; merged to `main` locally, NOT pushed). The real print on the P1S (M5's check) is still for the owner.
-**Milestone 6 (3D letters and draw-and-pull-up): implemented on branch `milestone-6-letters-draw`, awaiting the coordinator's verification** (merge to `main` + tag `m6-done` not done yet). Built by a `sonnet` subagent told to take extra care.
-Coordinator's gate re-runs: M4 — 139 unit, 5/5 e2e runs (68/68); M5 — 191 unit, 4/4 e2e runs (82/82); lint, typecheck, prettier, build green both times.
+**Milestones 1–6: complete** (tags `m2-done` … `m6-done`; merged to `main` locally, NOT pushed). The real print on the P1S (M5's check) is still for the owner.
+**Next: Milestone 7 (Lessons and teacher files)** on branch `milestone-7-lessons`, built by a `sonnet` subagent.
+Coordinator's gate re-runs: M4 — 139 unit, 5/5 e2e runs (68/68); M5 — 191 unit, 4/4 e2e runs (82/82); M6 — 307 unit, 5/5 e2e runs (110/110); lint, typecheck, prettier, build green each time.
+M6 review: the first hand-in passed every test but its screenshot showed letters with no top faces (overlapping outlines in the font → open meshes, also in STL/3MF). Sent back once; fixed in the font with tests that fail on the old font. Lesson: always zoom into screenshots, tests can miss what a kid sees.
 The owner is away and asked Claude to work through the milestones alone, one branch per
 milestone, merging to `main` and tagging `mN-done` only when unit + Playwright tests and the
 build pass. **Do not push until the owner says so.** Rules for working alone: if something
@@ -176,6 +177,7 @@ First download = everything the service worker precaches (gzip). Engine numbers 
 | M5        | 7.27 MB        | 48.0 kB (18.4 kB gz) | 581.5 kB + 20.7 kB (145.3 + 7.5 kB gz)  | 0.65 s                                                    | 92 ms cold                        | 100 MB, flat (also after 4 exports)                  |
 | M6        | 7.31 MB        | 50.8 kB (19.4 kB gz) | 619.6 kB + 34.2 kB (158.1 + 12.0 kB gz) | 0.65 s (browser, not re-measured; Node 0.21 s incl. font) | 206 ms cold, 24 ms warm           | 104.9 MB, flat (100 builds with letters + a drawing) |
 
+Coordinator's like-for-like browser check (Chromium, `?dev` page, fresh context, 5 samples, script in the session scratchpad): engine start M5 0.67–0.76 s vs M6 0.65–0.76 s; pencil cup cold build M5 122–139 ms vs M6 122–145 ms. No change; the M6 row's 206 ms is a Node figure.
 Units: the "First download" figures for M4 and M5 are MiB (gzip); M2–M3 were probably measured the same way but that isn't recorded, so compare later milestones against M5 using the same method.
 M5 notes: first download is in MiB (M4: 7.24); measured the same way, M4's build is 7.62 MB decimal and M5's is 7.62 MB. Export of the pencil cup, from the click to the browser's download event (Chromium on this PC, engine running): STL 51–73 ms, 3MF 51–82 ms.
 
