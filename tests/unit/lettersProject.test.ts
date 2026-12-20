@@ -197,7 +197,12 @@ describe('geometry of letters and drawings', () => {
   it('bounds and contains', () => {
     const b = featureBounds(word);
     expect((b.min.x + b.max.x) / 2).toBeCloseTo(10, 6);
-    expect(b.max.y - b.min.y).toBeCloseTo(25.4, 6);
+    // The box also covers letters that stick out above or below the capitals (g, y, d...).
+    expect(b.max.y - b.min.y).toBeGreaterThanOrEqual(25.4 - 1e-6);
+    expect(b.max.y - b.min.y).toBeLessThan(25.4 * 1.6);
+    const caps = featureBounds({ ...word, text: 'HI' } as TextFeature);
+    expect(caps.max.y - caps.min.y).toBeGreaterThanOrEqual(25.4 - 1e-6);
+    expect(caps.max.y - caps.min.y).toBeLessThan(25.4 * 1.1); // capitals only overshoot a little
     expect(featureWidth(word)).toBeGreaterThan(50);
     expect(featureContains(word, { x: 10, y: 20, z: 3 })).toBe(true);
     expect(featureContains(word, { x: 10, y: 20, z: 9 })).toBe(false);
