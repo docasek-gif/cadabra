@@ -3,7 +3,6 @@
 // volume the old version measured, and keep their content. The files in
 // tests/fixtures/old-files were made by each tagged version's own code (see CLAUDE.md,
 // "Polish 1a: old-file fixtures"); the .meta.json next to each holds what THAT version built.
-import { readFileSync, readdirSync } from 'node:fs';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { buildTree } from '../../src/engine/core';
 import { analyzeTree } from '../../src/engine/printCore';
@@ -11,7 +10,11 @@ import { readProject, projectFromFile, projectToFile } from '../../src/project/p
 import { presetById } from '../../src/print/presets';
 import { startEngineForTests } from '../helpers/engineSetup';
 
-const DIR = new URL('../fixtures/old-files/', import.meta.url);
+const FILES = import.meta.glob('../fixtures/old-files/*', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
 const TAGS = ['m3', 'm4', 'm5', 'm6', 'm7', 'm8'];
 
 interface Meta {
@@ -23,14 +26,15 @@ interface Meta {
   teacherSteps?: number;
   draft?: boolean;
 }
-const metaOf = (t: string): Meta =>
-  JSON.parse(readFileSync(new URL(`${t}.meta.json`, DIR), 'utf8'));
-const textOf = (t: string) => readFileSync(new URL(`${t}.cadabra`, DIR), 'utf8');
+const metaOf = (t: string): Meta => JSON.parse(FILES[`../fixtures/old-files/${t}.meta.json`]!);
+const textOf = (t: string) => FILES[`../fixtures/old-files/${t}.cadabra`]!;
 
 beforeAll(startEngineForTests, 60_000);
 
 test('there is one fixture file for every tagged version m3 ... m8', () => {
-  const files = readdirSync(DIR).filter((f) => f.endsWith('.cadabra'));
+  const files = Object.keys(FILES)
+    .filter((f) => f.endsWith('.cadabra'))
+    .map((f) => f.split('/').pop());
   expect(files.sort()).toEqual(TAGS.map((t) => `${t}.cadabra`));
 });
 

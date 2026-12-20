@@ -7,6 +7,7 @@ import {
   outline,
   type Draft,
   type FeatureTree,
+  type OutlineFeature,
   type OutlineShape,
   type Pt,
   type Seg,
@@ -30,9 +31,19 @@ import {
   selfIntersects,
   tidySegs,
 } from '../model/outline';
+import {
+  MAX_ACROSS_MM,
+  cornersToOutline,
+  hasTwoSizes,
+  minAcross,
+  premadeCorners,
+  shiftCorners,
+  type PremadeKind,
+  type PremadeSize,
+} from '../model/premade';
 import { MM_PER_INCH } from '../model/units';
 import type { Unit } from '../state/settings';
-import { removeShape, uniqueName } from './actions';
+import { removeShape, replaceFeature, uniqueName } from './actions';
 
 export type DrawTool = 'line' | 'curve' | 'circle' | 'erase';
 
@@ -56,6 +67,9 @@ export const NOTES = {
   circleTiny: OUTLINE_MESSAGES.tiny,
   offCanvas: 'Draw inside the box.',
   crossing: 'That line would cross another one. Try a different spot.',
+  shapeFirst: 'A ready-made shape is its own shape. Tap Start over to place one.',
+  shapePlaced: 'Shape placed! Drag the dot to change its size, then pull it up.',
+  shapeBig: 'That shape is too big for the box.',
 } as const;
 
 const snapPt = (p: Pt, unit: Unit): Pt => [snapLength(p[0], unit), snapLength(p[1], unit)];
@@ -251,4 +265,102 @@ export function moveVia(tree: FeatureTree, segIndex: number, rawPt: Pt, unit: Un
 export function startOver(tree: FeatureTree, createdId: string | null): FeatureTree {
   const without = createdId ? removeShape(tree, createdId) : tree;
   return withDraft(without, null);
+}
+
+// --- Ready-made flat shapes ---------------------------------------------------------------
+//
+// A premade shape is an ordinary closed outline (lines only): once it is placed nothing
+// special is left in the saved data. Placing one is one undo step, and so is each finished
+// resize drag (the drag shares one merge key, see DrawMode).
+
+/** The outline (position + shape around its own middle) of a premade shape whose middle is `at`. */
+function premadeOutline(kind: PremadeKind, size: PremadeSize, at: Pt) {
+  const shape = counterClockwise(cornersToOutline(shiftCorners(premadeCorners(kind, size), at)));
+  const box = bounds2(flatten(shape));
+  const mid = boxCenter(box);
+  const unit: Unit = 'mm'; // the position is only rounded to a whole mm, like a drawn shape
+  const position = { x: snapLength(mid[0], unit), y: snapLength(mid[1], unit), z: 0 };
+  return { shape, position, local: recenter(shape, [position.x, position.y]) };
+}
+
+/** Is this size allowed? A friendly note if not (too small, or too big for the drawing box). */
+function premadeProblem(kind: PremadeKind, size: PremadeSize, unit: Unit): string | null {
+  const small = minAcross(unit) - 1e-6;
+  const sides = hasTwoSizes(kind) ? [size.across, size.high ?? size.across] : [size.across];
+  if (sides.some((v) => !Number.isFinite(v) || v < small)) return NOTES.circleTiny;
+  if (sides.some((v) => v > MAX_ACROSS_MM + 1e-6)) return NOTES.shapeBig;
+  return null;
+}
+
+/** Pull the drag position into a size: snapped to the grid, kept inside the allowed range. */
+export function premadeSizeAt(kind: PremadeKind, anchor: Pt, pt: Pt, unit: Unit): PremadeSize {
+  const lo = minAcross(unit);
+  const fit = (v: number) => Math.min(MAX_ACROSS_MM, Math.max(lo, snapLength(v, unit)));
+  const dx = Math.abs(pt[0] - anchor[0]);
+  const dy = Math.abs(pt[1] - anchor[1]);
+  if (kind === 'rectangle') return { across: fit(2 * dx), high: fit(2 * dy) };
+  if (kind === 'square') return { across: fit(2 * Math.max(dx, dy)) };
+  return { across: fit(2 * dx) };
+}
+
+/** Put a ready-made shape on the floor with its middle at `at` (one undo step). */
+export function placePremade(
+  tree: FeatureTree,
+  kind: PremadeKind,
+  size: PremadeSize,
+  at: Pt,
+  unit: Unit,
+): DrawResult {
+  // Like a circle: refused while a path is in progress; a lone first dot is simply replaced.
+  if (tree.draft && tree.draft.segs.length > 0) return { tree, note: { text: NOTES.shapeFirst } };
+  const why = premadeProblem(kind, size, unit);
+  if (why) return { tree, note: { text: why } };
+  const o = premadeOutline(kind, size, at);
+  const problem = checkOutline(o.local);
+  if (problem) return { tree, note: { text: OUTLINE_MESSAGES[problem] } };
+  const f = outline({
+    name: uniqueName(tree, 'Drawing'),
+    color: DRAW_COLOR,
+    position: o.position,
+    shape: o.local,
+    height: DEFAULT_PULL_MM,
+  });
+  return {
+    tree: withDraft({ ...tree, features: [...tree.features, f] }, null),
+    note: { text: NOTES.shapePlaced, good: true },
+    created: f.id,
+  };
+}
+
+/** Change the size of a premade shape that was just placed (its middle stays at `at`). */
+export function resizePremade(
+  tree: FeatureTree,
+  id: string,
+  kind: PremadeKind,
+  size: PremadeSize,
+  at: Pt,
+  unit: Unit,
+): DrawResult {
+  const old = tree.features.find((f) => f.id === id);
+  if (!old || old.kind !== 'outline') return { tree };
+  const why = premadeProblem(kind, size, unit);
+  if (why) return { tree, note: { text: why } };
+  const o = premadeOutline(kind, size, at);
+  const problem = checkOutline(o.local);
+  if (problem) return { tree, note: { text: OUTLINE_MESSAGES[problem] } };
+  const next = {
+    ...old,
+    position: { ...old.position, x: o.position.x, y: o.position.y },
+    shape: o.local,
+  };
+  return { tree: replaceFeature(tree, next) };
+}
+
+/** Where the size dot sits: the right-hand middle (the top-right corner of a square or rectangle). */
+export function premadeHandle(f: OutlineFeature, kind: PremadeKind): Pt {
+  const b = bounds2(flatten(f.shape));
+  const x = f.position.x + b.maxX;
+  const y =
+    f.position.y + (kind === 'rectangle' || kind === 'square' ? b.maxY : (b.minY + b.maxY) / 2);
+  return [x, y];
 }

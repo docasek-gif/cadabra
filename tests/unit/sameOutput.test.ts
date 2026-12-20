@@ -2,10 +2,8 @@
 // Nothing that already exists may build differently. The reference file
 // tests/fixtures/reference/m8-outputs.json was written with the m8-done code (before any
 // Polish 1 change): for each model the volume and the SHA-256 of its STL and 3MF bytes.
-// Every later change must give exactly the same. (Regenerate only on purpose, with
-// WRITE_REFERENCE=1, and only from the m8-done code.)
-import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+// Every later change must give exactly the same. (Regenerate only on purpose, by
+// copying the printed `got` object from a run of this test on the m8-done code.)
 import { beforeAll, expect, test } from 'vitest';
 import { buildTree } from '../../src/engine/core';
 import { exportTree } from '../../src/engine/printCore';
@@ -23,8 +21,18 @@ import { projectFromFile } from '../../src/project/project';
 import { startEngineForTests } from '../helpers/engineSetup';
 import { blockWithHole } from '../helpers/teen';
 
-const REF = new URL('../fixtures/reference/m8-outputs.json', import.meta.url);
-const OLD = new URL('../fixtures/old-files/', import.meta.url);
+const REF = (
+  import.meta.glob('../fixtures/reference/m8-outputs.json', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }) as Record<string, string>
+)['../fixtures/reference/m8-outputs.json']!;
+const OLD = import.meta.glob('../fixtures/old-files/*.cadabra', {
+  query: '?raw',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
 const BED = { x: 256, y: 256, z: 256 };
 
 beforeAll(startEngineForTests, 60_000);
@@ -68,31 +76,31 @@ function models(): Record<string, FeatureTree> {
   };
   out['teen-block-with-hole'] = blockWithHole();
   for (const t of ['m3', 'm4', 'm5', 'm6', 'm7', 'm8']) {
-    const r = projectFromFile(readFileSync(new URL(`${t}.cadabra`, OLD), 'utf8'));
+    const r = projectFromFile(OLD[`../fixtures/old-files/${t}.cadabra`]!);
     if (r.ok) out[`old-file-${t}`] = r.project.tree;
   }
   return out;
 }
 
-const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+async function sha(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', bytes as BufferSource);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 
-function measure(t: FeatureTree) {
+async function measure(t: FeatureTree) {
   const b = buildTree(t);
   if (!b.ok) throw new Error(JSON.stringify(b.errors));
   const stl = exportTree(t, BED, 'stl', 'Reference');
   const mf = exportTree(t, BED, '3mf', 'Reference');
   if (!stl.ok || !mf.ok) throw new Error('export failed');
-  return { volume: b.model.volume, stl: sha(stl.bytes), threeMf: sha(mf.bytes) };
+  return { volume: b.model.volume, stl: await sha(stl.bytes), threeMf: await sha(mf.bytes) };
 }
 
-test('existing models give the same volume, STL bytes and 3MF bytes as on m8-done', () => {
-  const got: Record<string, ReturnType<typeof measure>> = {};
-  for (const [name, t] of Object.entries(models())) got[name] = measure(t);
-  if (process.env.WRITE_REFERENCE === '1') {
-    writeFileSync(REF, JSON.stringify(got, null, 1));
-    return;
-  }
-  const ref = JSON.parse(readFileSync(REF, 'utf8')) as typeof got;
+test('existing models give the same volume, STL bytes and 3MF bytes as on m8-done', async () => {
+  const got: Record<string, Awaited<ReturnType<typeof measure>>> = {};
+  for (const [name, t] of Object.entries(models())) got[name] = await measure(t);
+  if (!REF) console.log(JSON.stringify(got, null, 1));
+  const ref = JSON.parse(REF) as typeof got;
   expect(Object.keys(got).sort()).toEqual(Object.keys(ref).sort());
   for (const name of Object.keys(ref)) {
     expect(got[name]!.volume, `${name} volume`).toBe(ref[name]!.volume);
