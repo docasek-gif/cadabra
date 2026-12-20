@@ -6,6 +6,13 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { EngineSnapshot } from '../engine/client';
 import { track } from '../log/breadcrumbs';
 import type { Feature, FeatureTree, Pt } from '../model/featureTree';
+import {
+  PREMADE_KINDS,
+  PREMADE_LABELS,
+  defaultSize,
+  hasTwoSizes,
+  type PremadeKind,
+} from '../model/premade';
 import { featureBounds, featureHeight, stepRow } from '../model/geometry';
 import {
   bounds2,
@@ -17,6 +24,7 @@ import {
   outlineBox,
 } from '../model/outline';
 import { formatLength, MM_PER_INCH } from '../model/units';
+import './shapes.css';
 import type { Unit } from '../state/settings';
 import { ModelView } from '../view/ModelView';
 import type { Viewer } from '../view/Viewer';
@@ -39,6 +47,10 @@ import {
   eraseNode,
   moveNode,
   moveVia,
+  placePremade,
+  premadeHandle,
+  premadeSizeAt,
+  resizePremade,
   startOver,
   tapDraw,
   type DrawResult,
@@ -46,6 +58,7 @@ import {
 } from './drawActions';
 import { writeDrawingFlag } from './drawingFlag';
 import { Handles } from './Handles';
+import { ShapeIcon } from './ShapeIcons';
 
 /** The drawing box shows this many mm across (8 in), centered on the middle of the floor. */
 const VIEW_MM = 8 * MM_PER_INCH;
@@ -81,7 +94,15 @@ type Drag =
   | { kind: 'node'; index: number; key: string; x: number; y: number; moved: boolean }
   | { kind: 'via'; index: number; key: string; x: number; y: number; moved: boolean }
   | { kind: 'circle'; center: Pt; edge: Pt }
+  | { kind: 'resize'; key: string }
   | { kind: 'tap'; x: number; y: number };
+
+/** A ready-made shape that was just placed: which one, and where its middle is (for resizing). */
+interface Premade {
+  id: string;
+  kind: PremadeKind;
+  at: Pt;
+}
 
 let dragCounter = 0;
 
@@ -106,14 +127,15 @@ export function DrawMode({
   const [note, setNote] = useState<DrawResult['note'] | null>(null);
   const [hover, setHover] = useState<Pt | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [premade, setPremade] = useState<Premade | null>(null);
   const [pxPerMm, setPxPerMm] = useState(2.4);
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const svg = useRef<SVGSVGElement>(null);
   const dragRef = useRef<Drag | null>(null);
   dragRef.current = drag;
 
-  const live = useRef({ tree, unit, tool, createdId });
-  live.current = { tree, unit, tool, createdId };
+  const live = useRef({ tree, unit, tool, createdId, premade });
+  live.current = { tree, unit, tool, createdId, premade };
 
   const draft = tree.draft ?? null;
   const created: Feature | null =
@@ -124,6 +146,10 @@ export function DrawMode({
   useEffect(() => {
     if (createdId && !created) setCreatedId(null);
   }, [createdId, created]);
+  useEffect(() => {
+    // The size dot belongs to the shape it was placed with; once that is gone, so is the dot.
+    if (premade && premade.id !== createdId) setPremade(null);
+  }, [premade, createdId]);
   useEffect(() => writeDrawingFlag({ projectId, createdId }), [projectId, createdId]);
   useEffect(() => {
     if (createdId) viewer?.fitToModel();
@@ -178,6 +204,38 @@ export function DrawMode({
       track('draw: shape closed');
       setCreatedId(r.created);
     }
+  };
+
+  /** Tap a ready-made shape: place it in the middle of the floor, or swap the one just placed. */
+  const pickShape = (kind: PremadeKind) => {
+    const { tree: t, unit: u, premade: pm, createdId: cid } = live.current;
+    track(`draw: shape ${kind}`);
+    if (pm && pm.id === cid) {
+      // Swap: same middle, same width (a rectangle starts half as high).
+      const old = t.features.find((f) => f.id === pm.id);
+      if (old?.kind === 'outline') {
+        const b = bounds2(flatten(old.shape));
+        const across = b.maxX - b.minX;
+        const size = hasTwoSizes(kind) ? { across, high: across / 2 } : { across };
+        const r = resizePremade(t, pm.id, kind, size, pm.at, u);
+        if (r.tree !== t) change(r.tree);
+        setNote(r.note ?? { text: NOTES.shapePlaced, good: true });
+        if (r.tree !== t) setPremade({ ...pm, kind });
+      }
+      return;
+    }
+    const at: Pt = [0, 0];
+    const r = placePremade(t, kind, defaultSize(kind, u), at, u);
+    apply(r);
+    if (r.created) setPremade({ id: r.created, kind, at });
+  };
+
+  const startResize = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    svg.current?.setPointerCapture(e.pointerId);
+    setDrag({ kind: 'resize', key: `draw-size-${++dragCounter}` });
   };
 
   // --- Pointer handling on the drawing box ---------------------------------------------
@@ -256,6 +314,11 @@ export function DrawMode({
       change(moveVia(live.current.tree, d.index, pt, live.current.unit), d.key);
     } else if (d.kind === 'circle') {
       setDrag({ ...d, edge: pt });
+    } else if (d.kind === 'resize') {
+      const { tree: t, unit: u, premade: pm } = live.current;
+      if (!pm) return;
+      const r = resizePremade(t, pm.id, pm.kind, premadeSizeAt(pm.kind, pm.at, pt, u), pm.at, u);
+      if (r.tree !== t) change(r.tree, d.key); // the whole drag is one undo step
     }
   };
 
@@ -283,6 +346,8 @@ export function DrawMode({
       if (tl === 'line' || tl === 'curve') {
         track(`draw: ${tl} dot`);
         apply(tapDraw(t, pt, tl, u, CLOSE_PX / pxPerMm));
+      } else if (tl === 'shapes') {
+        setNote({ text: NOTES.pickShape });
       }
     }
   };
@@ -301,6 +366,8 @@ export function DrawMode({
     return { w: b.maxX - b.minX, h: b.maxY - b.minY };
   }, [draft, outline]);
 
+  const handleAt: Pt | null =
+    outline && premade && premade.id === createdId ? premadeHandle(outline, premade.kind) : null;
   const closable = draft !== null && draft.segs.length >= 1;
   const path = draft ? flattenOpen(draft) : [];
   const preview: Pt[] | null =
@@ -452,6 +519,17 @@ export function DrawMode({
                       />
                     ),
                 )}
+                {outline && premade && premade.id === createdId && (
+                  <g onPointerDown={startResize} data-testid="shape-handle">
+                    <circle
+                      class="size-handle-hit"
+                      cx={handleAt![0]}
+                      cy={handleAt![1]}
+                      r={HIT_PX / pxPerMm}
+                    />
+                    <circle class="size-handle" cx={handleAt![0]} cy={handleAt![1]} r={dot * 1.3} />
+                  </g>
+                )}
                 {nodes.map((p, i) => {
                   const isLast = i === nodes.length - 1;
                   const isStart = i === 0;
@@ -496,6 +574,7 @@ export function DrawMode({
                 ['curve', 'Curve', <CurveToolIcon size={30} />],
                 ['circle', 'Circle', <CircleToolIcon size={30} />],
                 ['erase', 'Erase', <EraseToolIcon size={30} />],
+                ['shapes', 'Shapes', <ShapeIcon kind="hexagon" size={30} />],
               ] as const
             ).map(([id, label, icon]) => (
               <button
@@ -504,7 +583,7 @@ export function DrawMode({
                 class="tool-btn"
                 data-testid={`tool-${id}`}
                 aria-pressed={tool === id}
-                disabled={createdId !== null}
+                disabled={createdId !== null && !(id === 'shapes' && premade !== null)}
                 onClick={() => {
                   setTool(id);
                   setNote(null);
@@ -515,6 +594,30 @@ export function DrawMode({
               </button>
             ))}
           </div>
+          {tool === 'shapes' && (
+            <div
+              class="shape-row"
+              role="group"
+              aria-label="Ready-made shapes"
+              data-testid="shape-row"
+            >
+              {PREMADE_KINDS.map((kind) => (
+                <button
+                  type="button"
+                  key={kind}
+                  class="shape-btn"
+                  data-testid={`shape-${kind}`}
+                  aria-label={PREMADE_LABELS[kind]}
+                  aria-pressed={premade?.id === createdId && premade?.kind === kind}
+                  disabled={createdId !== null && premade === null}
+                  onClick={() => pickShape(kind)}
+                >
+                  <ShapeIcon kind={kind} size={30} />
+                  <span>{PREMADE_LABELS[kind]}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </section>
 
         <section class="draw-card" aria-label="Pull it up">

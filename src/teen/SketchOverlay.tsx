@@ -12,6 +12,8 @@ import {
   pointMap,
   toWorld,
 } from '../model/sketchGeom';
+import { planShape, shapeCorners } from '../model/sketchEdit';
+import type { PremadeKind } from '../model/premade';
 import type { SketchStatus } from '../model/sketchSolve';
 import { ORIGIN_ID, type P2, type SketchItem, type SketchPlane } from '../model/teenTypes';
 import type { Unit } from '../state/settings';
@@ -27,6 +29,8 @@ interface Props {
   selection: Pick;
   preview: Preview;
   pendingPoint: string | null;
+  /** Which ready-made shape the Shapes tool is placing (for its preview). */
+  shapeKind: PremadeKind;
   unit: Unit;
   onAsk: (ask: DimAsk) => void;
 }
@@ -107,6 +111,7 @@ export function SketchOverlay({
   selection,
   preview,
   pendingPoint,
+  shapeKind,
   unit,
   onAsk,
 }: Props) {
@@ -229,6 +234,13 @@ export function SketchOverlay({
         } else band = pathOf([proj(from), proj(preview.placed[1]!)]);
       }
     }
+  }
+  if (tool === 'shapes' && hover) {
+    // The shape that a tap (default size) or a release here would make.
+    const center = from ?? hover;
+    const spec = planShape(shapeKind, center, from && preview.drag ? hover : null, unit);
+    const corners = shapeCorners(spec, center);
+    band = pathOf([...corners, corners[0]!].map(proj));
   }
   const hoverS = hover && proj(hover);
 

@@ -59,11 +59,12 @@ const tidy = (v: number): number => {
  * Corners of a regular polygon with `n` sides around the point (0, 0), counter-clockwise,
  * starting at the bottom-left corner of its flat bottom edge. `r` = distance to a corner.
  */
-export function regularCorners(n: number, r: number): Pt[] {
+export function regularCorners(n: number, r: number, exact = false): Pt[] {
   const pts: Pt[] = [];
+  const keep = exact ? (v: number) => v : tidy;
   for (let k = 0; k < n; k++) {
     const a = ((-90 - 180 / n + (k * 360) / n) * Math.PI) / 180;
-    pts.push([tidy(r * Math.cos(a)), tidy(r * Math.sin(a))]);
+    pts.push([keep(r * Math.cos(a)), keep(r * Math.sin(a))]);
   }
   return pts;
 }
@@ -142,7 +143,3 @@ export const minAcross = (unit: 'in' | 'mm'): number => (unit === 'in' ? MM_PER_
 export const MAX_ACROSS_MM = 7.5 * MM_PER_INCH;
 
 // --- Teen sketch sizes -----------------------------------------------------------------------
-
-/** Default across-corners distance of a teen polygon: 1 in wide-ish (1 in = 25.4 mm). */
-export const TEEN_DEFAULT_RADIUS_IN = 0.5 * MM_PER_INCH;
-export const TEEN_DEFAULT_RADIUS_MM = 12;

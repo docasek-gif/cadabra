@@ -876,3 +876,45 @@
 .dim-item strong {
   white-space: nowrap;
 }
+
+/* Ready-made shapes (teen sketch): the picker above the "Sketching on…" chip. */
+.shape-bar {
+  position: absolute;
+  left: 12px;
+  bottom: 56px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: calc(100% - 90px);
+  background: #fff;
+  border: 1px solid var(--tw-line);
+  border-radius: 10px;
+  padding: 8px;
+}
+.shape-bar button {
+  min-width: 56px;
+  min-height: 56px;
+  display: grid;
+  place-items: center;
+  gap: 0;
+  border: 1px solid var(--tw-line);
+  background: #fff;
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--tw-ink, #1d2733);
+  cursor: pointer;
+  padding: 4px 6px;
+}
+.shape-bar button[aria-pressed='true'] {
+  background: var(--tw-blue-soft);
+  border-color: var(--tw-blue, #2f6fe4);
+}
+.shape-bar button:hover {
+  background: var(--tw-blue-soft);
+}
+.shape-bar .shape-hint {
+  flex-basis: 100%;
+  margin: 2px 2px 0;
+  font-size: 12px;
+  color: var(--tw-muted);
+}

@@ -45,7 +45,7 @@ import { MM_PER_INCH } from '../model/units';
 import type { Unit } from '../state/settings';
 import { removeShape, replaceFeature, uniqueName } from './actions';
 
-export type DrawTool = 'line' | 'curve' | 'circle' | 'erase';
+export type DrawTool = 'line' | 'curve' | 'circle' | 'erase' | 'shapes';
 
 export const DEFAULT_PULL_MM = MM_PER_INCH / 2; // ½ in
 export const DRAW_COLOR = 'blue';
@@ -70,6 +70,7 @@ export const NOTES = {
   shapeFirst: 'A ready-made shape is its own shape. Tap Start over to place one.',
   shapePlaced: 'Shape placed! Drag the dot to change its size, then pull it up.',
   shapeBig: 'That shape is too big for the box.',
+  pickShape: 'Tap a shape in the row below to place it.',
 } as const;
 
 const snapPt = (p: Pt, unit: Unit): Pt => [snapLength(p[0], unit), snapLength(p[1], unit)];
