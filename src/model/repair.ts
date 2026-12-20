@@ -7,6 +7,7 @@ import { isColorId } from './colors';
 import { DEFAULT_TEXT } from './featureTree';
 import { isGoodDraft } from './outlineBasics';
 import { repairTeen } from './teenBasics';
+import { cleanRot } from './rotation';
 
 export const MAX_SHAPE_NAME = 30;
 
@@ -21,6 +22,12 @@ export function repairTree<T extends FeatureTree>(tree: T): T {
   if ('draft' in tree && !isGoodDraft(tree.draft)) delete tree.draft;
   for (const f of tree.features as unknown as Record<string, unknown>[]) {
     if ('color' in f && !isColorId(f.color)) delete f.color;
+    // A turn that is damaged is dropped; one off the 15° grid is snapped onto it.
+    if ('rot' in f) {
+      const r = cleanRot(f.rot);
+      if (r) f.rot = r;
+      else delete f.rot;
+    }
     // Letters: a word that isn't text becomes "Hi". (Characters the font lacks are reported
     // by the engine's check, which knows the font; the child can retype the word.)
     if (f.kind === 'text') {
@@ -39,5 +46,11 @@ export function repairTree<T extends FeatureTree>(tree: T): T {
   }
   // Teen items: names, switches, sizes that point at nothing, the rollback bar.
   if ('teen' in tree || 'rollback' in tree) repairTeen(tree as unknown as Record<string, unknown>);
+  // Teen mode's "Turn part": same rule as a shape's turn.
+  if ('turn' in tree) {
+    const r = cleanRot(tree.turn);
+    if (r) tree.turn = r;
+    else delete tree.turn;
+  }
   return tree;
 }

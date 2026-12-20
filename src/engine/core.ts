@@ -26,6 +26,8 @@ import { MESSAGES, type FeatureError } from '../model/validate';
 import { validateTreeFull } from '../model/validateContent';
 import { validateTeenFull } from '../model/teenValidate';
 import { teenItems } from '../model/teenTree';
+import { featureHeight, shapeFrame, type Frame } from '../model/geometry';
+import { mulVec, rotMatrix, rotOf, type Rot } from '../model/rotation';
 import { applyTeen } from './teenCore';
 
 export interface MeshData {
@@ -164,11 +166,45 @@ function makeShape(f: Feature): Shape3D {
   }
 }
 
+/**
+ * A turned shape (Polish 1b): built where it stands as before, then turned about its own
+ * middle and moved up or down, exactly as `shapeFrame` in geometry.ts says (the 3D view's
+ * stand-ins, the colors and the checks use the same frame).
+ */
+function turnShape(shape: Shape3D, f: Feature, rot: Rot): Shape3D {
+  const p = f.position;
+  const half = featureHeight(f) / 2;
+  const pivot: [number, number, number] = [p.x, p.y, p.z + half];
+  let s = shape;
+  // rotate() and translate() free the shape they are given.
+  if (rot.x !== 0) s = s.rotate(rot.x, pivot, [1, 0, 0]);
+  if (rot.y !== 0) s = s.rotate(rot.y, pivot, [0, 1, 0]);
+  if (rot.z !== 0) s = s.rotate(rot.z, pivot, [0, 0, 1]);
+  // Turning about the middle put the middle at R·c + (pivot − R·c); shapeFrame wants t + R·c.
+  const fr = shapeFrame(f);
+  const m = fr.m;
+  const now = {
+    x: pivot[0] - m[2] * half,
+    y: pivot[1] - m[5] * half,
+    z: pivot[2] - m[8] * half,
+  };
+  const dx = fr.t.x - now.x;
+  const dy = fr.t.y - now.y;
+  const dz = fr.t.z - now.z;
+  return dx === 0 && dy === 0 && dz === 0 ? s : s.translate(dx, dy, dz);
+}
+
 /** Build one feature. A shape with no volume counts as a failure. */
 function buildFeature(f: Feature): Shape3D | FeatureError {
   let shape: Shape3D | undefined;
   try {
     shape = makeShape(f);
+    const rot = rotOf(f);
+    if (rot) {
+      const s = shape;
+      shape = undefined; // turnShape frees it
+      shape = turnShape(s, f, rot);
+    }
     if (!(measureVolume(shape) > 0)) throw new Error('shape has no volume');
     return shape;
   } catch (e) {
@@ -239,8 +275,42 @@ export function isError(v: unknown): v is FeatureError {
 }
 
 export type ShapeResult =
-  | { ok: true; shape: Shape3D | null } // null = nothing to show
+  /** null = nothing to show. `turn`: teen mode's "Turn part" was applied (as built → turned). */
+  | { ok: true; shape: Shape3D | null; turn?: Frame }
   | { ok: false; errors: FeatureError[]; partial?: Shape3D | null };
+
+function boxOf(shape: Shape3D): { min: number[]; max: number[] } {
+  const box = shape.boundingBox;
+  try {
+    const [min, max] = box.bounds;
+    return { min, max };
+  } finally {
+    box.delete();
+  }
+}
+
+/**
+ * Teen mode's "Turn part": the finished part turned about the middle of its box, then
+ * moved up or down so its lowest point stays where it was. Frees `shape`.
+ */
+export function turnPart(shape: Shape3D, rot: Rot): { shape: Shape3D; frame: Frame } {
+  const before = boxOf(shape);
+  const c: [number, number, number] = [
+    (before.min[0]! + before.max[0]!) / 2,
+    (before.min[1]! + before.max[1]!) / 2,
+    (before.min[2]! + before.max[2]!) / 2,
+  ];
+  let s = shape;
+  if (rot.x !== 0) s = s.rotate(rot.x, c, [1, 0, 0]);
+  if (rot.y !== 0) s = s.rotate(rot.y, c, [0, 1, 0]);
+  if (rot.z !== 0) s = s.rotate(rot.z, c, [0, 0, 1]);
+  const after = boxOf(s);
+  const dz = before.min[2]! - after.min[2]!;
+  if (dz !== 0) s = s.translate(0, 0, dz);
+  const m = rotMatrix(rot);
+  const rc = mulVec(m, { x: c[0], y: c[1], z: c[2] });
+  return { shape: s, frame: { m, t: { x: c[0] - rc.x, y: c[1] - rc.y, z: c[2] - rc.z + dz } } };
+}
 
 const unexpected = (e: unknown): FeatureError => ({
   featureId: '',
@@ -322,6 +392,11 @@ export function buildShape(tree: FeatureTree, opts: { keepPartial?: boolean } = 
     const result = combine(built.shape, holes, 'cut');
     freeAll();
     if (isError(result)) return { ok: false, errors: [result] };
+    const turn = rotOf({ rot: tree.turn });
+    if (turn && !isEmpty(result)) {
+      const t = turnPart(result, turn);
+      return { ok: true, shape: t.shape, turn: t.frame };
+    }
     return { ok: true, shape: result };
   } catch (e) {
     // Something unexpected: still never crash, and keep the details for the log.

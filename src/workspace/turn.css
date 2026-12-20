@@ -1,0 +1,125 @@
+/* Turning a shape (Polish 1b): the Turn button by the shape's name, and the turn rows. */
+.props-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+}
+.props-head h2 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.turn-btn {
+  flex: none;
+  border: 3px solid transparent;
+  background: #e8f0fd;
+  color: var(--ink);
+  border-radius: 16px;
+  width: 64px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  gap: 0;
+  padding: 2px 0;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 0.8rem;
+  line-height: 1;
+}
+.turn-btn.turned {
+  border-color: #9fbdf0;
+}
+.turn-btn[aria-pressed='true'] {
+  background: #205fcc;
+  border-color: #205fcc;
+  color: #fff;
+}
+
+.turn-box {
+  display: grid;
+  gap: 8px;
+}
+.turn-row {
+  display: grid;
+  grid-template-columns: 56px 52px 1fr 52px;
+  align-items: center;
+  gap: 6px;
+}
+.turn-label {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 0.85rem;
+  line-height: 1;
+}
+.turn-value {
+  text-align: center;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 1.15rem;
+  white-space: nowrap;
+}
+.lay-btn {
+  margin-top: 4px;
+  border: 0;
+  background: #fff1c9;
+  color: var(--ink);
+  border-radius: 18px;
+  min-height: 56px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 1.1rem;
+}
+.turn-foot {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+.turn-foot.two {
+  grid-template-columns: 1fr 1fr;
+}
+.turn-small {
+  border: 0;
+  background: #e8f0fd;
+  color: var(--ink);
+  border-radius: 16px;
+  min-height: 52px;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 1rem;
+}
+.turn-small:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.turn-small.done {
+  background: #205fcc;
+  color: #fff;
+}
+
+/* Teen mode's Check tab: the same controls, calmer. */
+.teen-ws .turn-box .step-btn {
+  width: 48px;
+  height: 44px;
+  border-radius: 8px;
+  background: #e6eaf0;
+}
+.teen-ws .turn-row {
+  grid-template-columns: 52px 48px 1fr 48px;
+}
+.teen-ws .lay-btn,
+.teen-ws .turn-small {
+  border-radius: 8px;
+  min-height: 44px;
+  font-size: 0.95rem;
+  background: #e6eaf0;
+}
