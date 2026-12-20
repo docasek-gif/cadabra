@@ -12,7 +12,7 @@ export const StickIcon = ({ size = 24 }: { size?: number }) => (
     aria-hidden="true"
   >
     <path d="M3 21.5a12 12 0 0 1 18 0" />
-    <rect x="8.5" y="8" width="7" height="6" rx="1.2" />
-    <path d="M12 2v3.5M10.2 3.8 12 5.6l1.8-1.8" />
+    <rect x="6.5" y="11" width="11" height="6.6" rx="1.2" />
+    <path d="M12 2.5v5.5M9.6 5.8 12 8.2l2.4-2.4" />
   </svg>
 );

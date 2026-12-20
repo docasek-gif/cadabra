@@ -2,6 +2,7 @@
 // Not part of the normal test run, so ordinary runs never rewrite the images.
 import { expect, test, unlockDraw } from './fixtures';
 import { box, emptyTree, sphere } from '../../src/model/featureTree';
+import { text } from '../../src/model/featureTree';
 import { cylinder, type Feature } from '../../src/model/featureTree';
 import { featureCenter } from '../../src/model/geometry';
 import { pencilCup } from '../../src/model/samples';
@@ -807,4 +808,107 @@ test('Polish 1c teen: tapping a curved face', async ({ page }) => {
   await page.mouse.move(5, 5);
   await page.waitForTimeout(800);
   await page.screenshot(shot('polish1c-curved-face'));
+});
+
+// ---- Polish 1d: stick to a face (kid) ----
+
+const P1D_IN = 25.4;
+
+/** Taps a point on the round side of a tube standing at the origin. */
+async function p1dTapTube(
+  page: import('@playwright/test').Page,
+  radius: number,
+  deg: number,
+  z: number,
+) {
+  const a = (deg * Math.PI) / 180;
+  const p = await page.evaluate(
+    ([x, y, h]) => window.__cadabraWs?.screenPoint(x!, y!, h!) ?? null,
+    [radius * Math.cos(a), radius * Math.sin(a), z],
+  );
+  await page.mouse.click(p!.x, p!.y);
+}
+
+async function p1dStuck(page: import('@playwright/test').Page, id: string) {
+  await expect
+    .poll(() =>
+      page.evaluate((i) => window.__cadabraWs?.tree().features.find((f) => f.id === i)?.rot, id),
+    )
+    .toBeTruthy();
+  await expect(page.getByTestId('badge-ready')).toBeVisible({ timeout: 60_000 });
+}
+
+const p1dTube = (diameter: number) =>
+  cylinder({ id: 'tube', name: 'Tube', color: 'green', diameter, height: 2 * P1D_IN });
+
+test('Polish 1d kid: the Stick hint', async ({ page }) => {
+  await openKid(page, 'Sticky', [
+    p1dTube(1.5 * P1D_IN),
+    box({ id: 'cube', name: 'Box', color: 'orange', position: { x: 2 * P1D_IN, y: 0, z: 0 } }),
+  ]);
+  await page.getByTestId('chip').filter({ hasText: 'Box' }).click();
+  await page.getByTestId('stick-button').click();
+  await expect(page.getByTestId('stick-hint')).toBeVisible();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('polish1d-stick-hint'));
+});
+
+test('Polish 1d kid: a box stuck to the side of a tube', async ({ page }) => {
+  await openKid(page, 'Sticky', [
+    p1dTube(1.5 * P1D_IN),
+    box({ id: 'cube', name: 'Box', color: 'orange', position: { x: 2 * P1D_IN, y: 0, z: 0 } }),
+  ]);
+  await page.getByTestId('chip').filter({ hasText: 'Box' }).click();
+  await page.getByTestId('stick-button').click();
+  await p1dTapTube(page, 0.75 * P1D_IN, 15, P1D_IN);
+  await p1dStuck(page, 'cube');
+  await page.getByRole('button', { name: 'Reset view', exact: true }).click();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('polish1d-box-on-tube'));
+});
+
+test('Polish 1d kid: a word stuck to the side of a tube', async ({ page }) => {
+  await openKid(page, 'Word on a tube', [
+    p1dTube(3 * P1D_IN),
+    text({ id: 'word', color: 'pink', text: 'Hi', position: { x: 4 * P1D_IN, y: 0, z: 0 } }),
+  ]);
+  await page.getByTestId('chip').filter({ hasText: 'Hi' }).click();
+  await page.getByTestId('stick-button').click();
+  await p1dTapTube(page, 1.5 * P1D_IN, -60, P1D_IN);
+  await p1dStuck(page, 'word');
+  await page.getByRole('button', { name: 'Reset view', exact: true }).click();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('polish1d-word-on-tube'));
+});
+
+test('Polish 1d kid: a hole stuck into a tube wall', async ({ page }) => {
+  const cup = pencilCup();
+  await openKid(page, 'Pencil cup', [
+    { ...cup.features[0]!, id: 'cup' },
+    cup.features[1]!,
+    cylinder({
+      id: 'side-hole',
+      name: 'Side hole',
+      mode: 'hole',
+      diameter: 0.75 * P1D_IN,
+      height: 0.5 * P1D_IN,
+      position: { x: 3 * P1D_IN, y: 0, z: 0 },
+    }),
+  ]);
+  await page.getByTestId('chip').filter({ hasText: 'Side hole' }).click();
+  await page.getByTestId('stick-button').click();
+  const r = (cup.features[0] as Feature & { diameter: number }).diameter / 2;
+  await p1dTapTube(page, r, -60, 2 * P1D_IN);
+  await p1dStuck(page, 'side-hole');
+  // Picked again: nothing selected, so the cut itself shows.
+  await page.getByTestId('chip').filter({ hasText: 'Side hole' }).click();
+  await page.getByRole('button', { name: 'Reset view', exact: true }).click();
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('polish1d-hole-in-tube-wall'));
 });

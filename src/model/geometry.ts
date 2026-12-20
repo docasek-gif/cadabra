@@ -338,6 +338,60 @@ export function solidAt(tree: FeatureTree, pt: Vec3, eps = 0.05, normal?: Vec3):
   return null;
 }
 
+/**
+ * Is this point on the shape's own surface, on a part of it that faces `normal`'s way?
+ * (Polish 1d: where a stuck shape sinks into a round side, the points of the round side
+ * along the join are inside the stuck shape but are not its surface.) Letters and drawn
+ * shapes: their sides follow the outline, so any sideways-facing point counts.
+ */
+export function surfaceFacing(f: Feature, pt: Vec3, normal: Vec3, eps = 0.2): boolean {
+  const fr = shapeFrame(f);
+  const mt = transpose(fr.m);
+  const q = mulVec(mt, { x: pt.x - fr.t.x, y: pt.y - fr.t.y, z: pt.z - fr.t.z });
+  const n = mulVec(mt, normal);
+  const h = featureHeight(f);
+  const top = Math.abs(q.z - h) <= eps && n.z > 0.5;
+  const bottom = Math.abs(q.z) <= eps && n.z < -0.5;
+  const rho = Math.hypot(q.x, q.y);
+  const along = (rx: number, ry: number, rz: number) => {
+    const l = Math.hypot(rx, ry, rz) || 1;
+    return (n.x * rx + n.y * ry + n.z * rz) / l > 0.5;
+  };
+  switch (f.kind) {
+    case 'box': {
+      const hx = f.size.x / 2;
+      const hy = f.size.y / 2;
+      return (
+        top ||
+        bottom ||
+        (Math.abs(q.x - hx) <= eps && n.x > 0.5) ||
+        (Math.abs(q.x + hx) <= eps && n.x < -0.5) ||
+        (Math.abs(q.y - hy) <= eps && n.y > 0.5) ||
+        (Math.abs(q.y + hy) <= eps && n.y < -0.5)
+      );
+    }
+    case 'cylinder':
+      return top || bottom || (Math.abs(rho - f.diameter / 2) <= eps && along(q.x, q.y, 0));
+    case 'cone': {
+      const rb = f.bottomDiameter / 2;
+      const rt = f.topDiameter / 2;
+      const r = rb + ((rt - rb) * Math.min(h, Math.max(0, q.z))) / h;
+      const side =
+        Math.abs(rho - r) <= 2 * eps &&
+        rho > 1e-9 &&
+        along((q.x / rho) * h, (q.y / rho) * h, rb - rt);
+      return (rt > 0 && top) || bottom || side;
+    }
+    case 'sphere': {
+      const r = f.diameter / 2;
+      return Math.abs(Math.hypot(q.x, q.y, q.z - r) - r) <= eps && along(q.x, q.y, q.z - r);
+    }
+    case 'text':
+    case 'outline':
+      return top || bottom || Math.abs(n.z) < 0.5;
+  }
+}
+
 // --- Size rows ("Wide", "Deep", "Tall", ...) -----------------------------------
 
 export type SizeKey = 'wide' | 'deep' | 'tall' | 'size' | 'top' | 'up' | 'thick';

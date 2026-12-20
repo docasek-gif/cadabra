@@ -223,10 +223,138 @@ describe('a hole stuck to a tube cuts into it', () => {
     );
     const after = buildTree(t);
     if (!before.ok || !after.ok) throw new Error('build');
-    expect(after.model.volume).toBeLessThan(before.model.volume - 50);
+    // Right through the ¼ in wall: about a ½ in round plug of wall is gone (the wall is
+    // curved, so a little less than a flat ¼ in plug).
+    const plug = Math.PI * (IN / 4) ** 2 * (IN / 4);
+    const cut = before.model.volume - after.model.volume;
+    expect(cut).toBeGreaterThan(0.9 * plug);
+    expect(cut).toBeLessThan(1.1 * plug);
     const a = analyzeTree(t, P1S.volume);
     if (!a.ok) throw new Error('check');
     expect(checkPrintable(a.analysis, P1S)).toEqual([]);
     expectGoodFiles(t, 'pencil cup with a side hole');
   }, 60_000);
+});
+
+describe('many random sticks: whenever a stick is made, it joins (never a gap)', () => {
+  it('random targets (turned too), random spots, every kind of shape', () => {
+    let seed = 12345;
+    const rnd = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    const pick = <T>(xs: T[]) => xs[Math.floor(rnd() * xs.length)]!;
+    const turn = () =>
+      rnd() < 0.5
+        ? undefined
+        : { x: 15 * Math.floor(rnd() * 24 - 11), y: 0, z: 15 * Math.floor(rnd() * 24 - 11) };
+    let made = 0;
+    let refused = 0;
+    for (let i = 0; i < 40; i++) {
+      const rot = turn();
+      const kind = pick(['box', 'cylinder', 'cone', 'sphere'] as const);
+      let target: Feature;
+      let local: Vec3;
+      let normal: Vec3;
+      const a = rnd() * Math.PI * 2;
+      if (kind === 'box') {
+        const s = { x: 30 + rnd() * 40, y: 30 + rnd() * 40, z: 20 + rnd() * 40 };
+        target = box({ id: 't', size: s, ...(rot ? { rot } : {}) });
+        const face = Math.floor(rnd() * 5);
+        const u = rnd() - 0.5;
+        const v = rnd();
+        [local, normal] = [
+          [
+            { x: s.x / 2, y: u * s.y, z: v * s.z },
+            { x: 1, y: 0, z: 0 },
+          ],
+          [
+            { x: -s.x / 2, y: u * s.y, z: v * s.z },
+            { x: -1, y: 0, z: 0 },
+          ],
+          [
+            { x: u * s.x, y: s.y / 2, z: v * s.z },
+            { x: 0, y: 1, z: 0 },
+          ],
+          [
+            { x: u * s.x, y: -s.y / 2, z: v * s.z },
+            { x: 0, y: -1, z: 0 },
+          ],
+          [
+            { x: u * s.x, y: (v - 0.5) * s.y, z: s.z },
+            { x: 0, y: 0, z: 1 },
+          ],
+        ][face] as [Vec3, Vec3];
+      } else if (kind === 'sphere') {
+        const r = 20 + rnd() * 25;
+        target = sphere({ id: 't', diameter: 2 * r, ...(rot ? { rot } : {}) });
+        const el = (rnd() - 0.3) * 1.2;
+        normal = { x: Math.cos(a) * Math.cos(el), y: Math.sin(a) * Math.cos(el), z: Math.sin(el) };
+        local = { x: normal.x * r, y: normal.y * r, z: r + normal.z * r };
+      } else {
+        const h = 30 + rnd() * 50;
+        const rb = 15 + rnd() * 25;
+        const rt = kind === 'cone' ? rb * rnd() * 0.8 : rb;
+        target =
+          kind === 'cone'
+            ? cone({
+                id: 't',
+                bottomDiameter: 2 * rb,
+                topDiameter: 2 * rt,
+                height: h,
+                ...(rot ? { rot } : {}),
+              })
+            : cylinder({ id: 't', diameter: 2 * rb, height: h, ...(rot ? { rot } : {}) });
+        const z = (0.2 + rnd() * 0.6) * h;
+        const r = rb + ((rt - rb) * z) / h;
+        local = { x: r * Math.cos(a), y: r * Math.sin(a), z };
+        normal = { x: h * Math.cos(a), y: h * Math.sin(a), z: rb - rt };
+      }
+      const moving = pick<Feature>([
+        box({
+          id: 'm',
+          size: { x: 10 + rnd() * 20, y: 10 + rnd() * 20, z: 10 + rnd() * 20 },
+          position: { x: 200, y: 0, z: 0 },
+        }),
+        cylinder({
+          id: 'm',
+          diameter: 10 + rnd() * 20,
+          height: 10 + rnd() * 20,
+          position: { x: 200, y: 0, z: 0 },
+        }),
+        cone({
+          id: 'm',
+          bottomDiameter: 15 + rnd() * 15,
+          topDiameter: 0,
+          height: 20,
+          position: { x: 200, y: 0, z: 0 },
+        }),
+        sphere({ id: 'm', diameter: 10 + rnd() * 20, position: { x: 200, y: 0, z: 0 } }),
+        text({
+          id: 'm',
+          text: pick(['A', 'Hi', 'Ok', 'Zoe']),
+          size: 12.7,
+          thickness: 6.35,
+          position: { x: 200, y: 0, z: 0 },
+        }),
+      ]);
+      const t = tree(target, moving);
+      const r = stickShape(t, 'm', hitOn(target, local, normal), target, 'in');
+      if (!r.ok) {
+        expect(r.problem).toBe('no-fit');
+        refused++;
+        continue;
+      }
+      made++;
+      const label = `#${i} ${moving.kind} on ${kind} ${JSON.stringify(rot ?? {})}`;
+      const a2 = analyzeTree(r.tree, P1S.volume);
+      if (!a2.ok) throw new Error(`${label}: check failed`);
+      const kinds = checkPrintable(a2.analysis, P1S).map((x) => x.kind);
+      expect(kinds, label).not.toContain('floating');
+      expect(kinds, label).not.toContain('pieces');
+    }
+    // Nearly all of them can be made (a word on a small ball may not fit).
+    expect(made).toBeGreaterThan(30);
+    expect(made + refused).toBe(40);
+  }, 300_000);
 });
