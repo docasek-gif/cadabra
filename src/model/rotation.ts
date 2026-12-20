@@ -1,5 +1,6 @@
 // Turning a shape (Polish 1b). Plain numbers and plain maths, no Three.js and no kernel,
-// so the home screen's file reader, the engine and the 3D view all share it.
+// shared by the engine, the 3D view and the workspaces (the light part read by the home
+// screen's file reader is in rotationBasics.ts and re-exported here).
 //
 // A shape's turn is `rot: { x, y, z }` in whole degrees, each a multiple of 15 kept in
 // (−180, 180]. Missing means not turned (old files and shapes never turned look exactly
@@ -9,47 +10,20 @@
 //   z = spin             (about the Z axis, the up axis; + is counter-clockwise from above)
 // They are applied in that order (first x, then y, then z, all about fixed world axes), so
 // a spin never changes what touches the floor.
+import { ROT_STEP, isNum, normalizeDeg, type Mat3, type Rot, type RotAxis } from './rotationBasics';
 
-export interface Rot {
-  x: number;
-  y: number;
-  z: number;
-}
-export type RotAxis = keyof Rot;
-export const ROT_AXES: readonly RotAxis[] = ['x', 'y', 'z'];
-
-/** One tap of − or +, in degrees. */
-export const ROT_STEP = 15;
-
-/** Row-major 3×3 matrix: [m00, m01, m02, m10, m11, m12, m20, m21, m22]. */
-export type Mat3 = readonly [
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-  number,
-];
-
-export const IDENTITY: Mat3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
-
-const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-
-/** An angle in degrees brought into (−180, 180]. Never −0. */
-export function normalizeDeg(d: number): number {
-  let a = d % 360;
-  if (a <= -180) a += 360;
-  else if (a > 180) a -= 360;
-  return a === 0 ? 0 : a;
-}
-
-/** The nearest 15° step, in (−180, 180]. */
-export function snapDeg(d: number): number {
-  return normalizeDeg(Math.round(d / ROT_STEP) * ROT_STEP);
-}
+export {
+  IDENTITY,
+  ROT_AXES,
+  ROT_STEP,
+  cleanRot,
+  normalizeDeg,
+  rotIsValid,
+  snapDeg,
+  type Mat3,
+  type Rot,
+  type RotAxis,
+} from './rotationBasics';
 
 /** The shape's turn, or null when it is not turned (missing, damaged or all zero). */
 export function rotOf(v: { rot?: unknown } | null | undefined): Rot | null {
@@ -98,30 +72,6 @@ export function layDown<T extends { rot?: Rot }>(v: T): T {
 /** Back to not turned at all. */
 export function straighten<T extends { rot?: Rot }>(v: T): T {
   return withRot(v, { x: 0, y: 0, z: 0 });
-}
-
-/**
- * Repair for a turn read from a file: damaged → null (drop it), otherwise snapped to the
- * 15° grid and kept in range; all zero → null.
- */
-export function cleanRot(raw: unknown): Rot | null {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
-  const r = raw as Record<string, unknown>;
-  const out: Rot = { x: 0, y: 0, z: 0 };
-  for (const a of ROT_AXES) {
-    const v = r[a];
-    if (v === undefined) continue;
-    if (!isNum(v)) return null;
-    out[a] = snapDeg(v);
-  }
-  return out.x === 0 && out.y === 0 && out.z === 0 ? null : out;
-}
-
-/** Is this a turn the engine can build (finite numbers in a sane range)? */
-export function rotIsValid(raw: unknown): boolean {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return false;
-  const r = raw as Record<string, unknown>;
-  return ROT_AXES.every((a) => isNum(r[a]) && Math.abs(r[a] as number) <= 360);
 }
 
 /** cos and sin of whole degrees, exact at quarter turns (no 6e-17 left-overs). */

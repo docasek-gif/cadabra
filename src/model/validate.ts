@@ -4,7 +4,7 @@
 import { FEATURE_KINDS, TREE_VERSION, type Feature, type FeatureTree } from './featureTree';
 import { OUTLINE_MESSAGES, type OutlineProblem } from './outlineBasics';
 import { TEEN_MESSAGES, validateTeenLight, type TeenProblem } from './teenBasics';
-import { rotIsValid } from './rotation';
+import { rotIsValid } from './rotationBasics';
 
 export const MIN_SIZE_MM = 0.1;
 export const MAX_SIZE_MM = 2000; // about 6½ feet: far bigger than any home printer

@@ -5,7 +5,7 @@
 // All lengths are millimeters. `position` is the center of the shape's bottom,
 // so a shape at z = 0 sits on the floor. Z points up.
 
-import type { Rot } from './rotation';
+import type { Rot } from './rotationBasics';
 import type { TeenItem } from './teenTypes';
 
 export type Vec3 = { x: number; y: number; z: number };

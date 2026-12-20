@@ -7,7 +7,7 @@ import { isColorId } from './colors';
 import { DEFAULT_TEXT } from './featureTree';
 import { isGoodDraft } from './outlineBasics';
 import { repairTeen } from './teenBasics';
-import { cleanRot } from './rotation';
+import { cleanRot } from './rotationBasics';
 
 export const MAX_SHAPE_NAME = 30;
 
