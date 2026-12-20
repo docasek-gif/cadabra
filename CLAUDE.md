@@ -42,7 +42,7 @@ When all four are done and the gate is green (lint, typecheck, unit, Playwright 
 
 **Polish 1 progress (keep current; a fresh session picks up from here):**
 
-- Status: not started. Next: Polish 1a (premade flat shapes, `sonnet`) on branch `polish-1a` from `main` (`m8-done`).
+- Status: **Polish 1a (premade flat shapes) is built on branch `polish-1a`** (from `m8-done`), awaiting the coordinator's gate re-run, merge and tag `polish1a-done`. Done and committed: old-file fixtures (m3–m8) + same-output reference, `model/premade.ts`, kid Draw "Shapes" tool (`workspace/DrawMode.tsx`, `drawActions.ts`, `ShapeIcons.tsx`, `shapes.css`), teen "Shapes" tool (`sketchEdit.ts addPremade/planShape`, `SketchInteraction`, `SketchOverlay`, `TeenWorkspace`, `teen.css`), unit tests (`premade`, `premadeSketch`, `premadeEngine`, `oldFiles`, `sameOutput`), e2e `tests/e2e/premade.spec.ts`, 5 `polish1a-*` screenshots. Left for 1a: gate runs, measurements row, "Polish 1a" notes below. Next after merge: Polish 1b (rotation, `opus`) on `polish-1b`.
 
 **Still for the owner (real-world checks Claude can't do):**
 

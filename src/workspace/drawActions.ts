@@ -68,7 +68,7 @@ export const NOTES = {
   offCanvas: 'Draw inside the box.',
   crossing: 'That line would cross another one. Try a different spot.',
   shapeFirst: 'A ready-made shape is its own shape. Tap Start over to place one.',
-  shapePlaced: 'Shape placed! Drag the dot to change its size, then pull it up.',
+  shapePlaced: 'Shape placed! Drag the dot to resize it.',
   shapeBig: 'That shape is too big for the box.',
   pickShape: 'Tap a shape in the row below to place it.',
 } as const;
