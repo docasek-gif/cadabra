@@ -1,82 +1,23 @@
 // Milestone 7: lessons, the step card, Draw unlocking and teacher files.
-import type { Download, Page } from '@playwright/test';
+import type { Download } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { box, type Feature } from '../../src/model/featureTree';
+import {
+  IN,
+  add,
+  dragTo,
+  fileOf,
+  goHome,
+  openLesson,
+  press,
+  shapes,
+  stepNum,
+  volume,
+} from '../helpers/lessonUi';
+import { box } from '../../src/model/featureTree';
 import { newProject, projectToFile } from '../../src/project/project';
 
 // The engine downloads and starts a 23 MB kernel, so give it time.
 test.setTimeout(180_000);
-
-const IN = 25.4;
-type Hook = NonNullable<Window['__cadabraWs']>;
-type FilePayload = Exclude<Parameters<Page['setInputFiles']>[1], string | string[]>;
-const fileOf = (name: string, text: string) =>
-  ({
-    name,
-    mimeType: 'application/json',
-    buffer: (globalThis as unknown as { Buffer: { from(s: string): unknown } }).Buffer.from(text),
-  }) as FilePayload;
-
-const hookReady = (page: Page) => page.waitForFunction(() => !!window.__cadabraWs);
-const shapes = async (page: Page) => {
-  await hookReady(page);
-  return (await page.evaluate(() => (window.__cadabraWs as Hook).tree().features)) as Feature[];
-};
-const volume = (page: Page) =>
-  page.evaluate(() => {
-    const m = (window.__cadabraWs as Hook).snapshot();
-    return m.model ? m.model.volume : -1;
-  });
-const stepNum = (page: Page) => page.getByTestId('step-num');
-const add = (page: Page, kind: 'box' | 'cylinder' | 'sphere' | 'cone') =>
-  page.getByTestId(`add-${kind}`).click();
-async function press(page: Page, name: string, times: number) {
-  for (let i = 0; i < times; i++) await page.getByRole('button', { name, exact: true }).click();
-}
-
-async function openLesson(page: Page, id: string) {
-  await page.getByTestId(`lesson-${id}`).click();
-  await expect(page.getByTestId('workspace')).toBeVisible();
-  await expect(page.getByTestId('step-card')).toBeVisible();
-}
-async function goHome(page: Page) {
-  await page.getByRole('button', { name: 'Home', exact: true }).click();
-  await expect(page.getByTestId('lessons')).toBeVisible();
-}
-
-/** Drag a shape with the mouse until it sits on the wanted spot (a few tries if needed). */
-async function dragTo(page: Page, id: string, tx: number, ty: number) {
-  await expect.poll(() => volume(page), { timeout: 90_000 }).toBeGreaterThan(0);
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const f = (await shapes(page)).find((s) => s.id === id)!;
-    if (Math.abs(f.position.x - tx) < 0.01 && Math.abs(f.position.y - ty) < 0.01) return;
-    const h = await page.evaluate((fid) => {
-      const t = (window.__cadabraWs as Hook).tree().features.find((s) => s.id === fid)!;
-      return t.kind === 'box'
-        ? t.size.z
-        : t.kind === 'sphere'
-          ? t.diameter
-          : t.kind === 'text'
-            ? t.thickness
-            : t.height;
-    }, id);
-    const z = f.position.z + h / 2;
-    const a = await page.evaluate(
-      ([x, y, zz]) => (window.__cadabraWs as Hook).screenPoint(x!, y!, zz!),
-      [f.position.x, f.position.y, z] as const,
-    );
-    const b = await page.evaluate(
-      ([x, y, zz]) => (window.__cadabraWs as Hook).screenPoint(x!, y!, zz!),
-      [tx, ty, z] as const,
-    );
-    await page.mouse.move(a!.x, a!.y);
-    await page.mouse.down();
-    await page.mouse.move(a!.x + 30, a!.y + 30, { steps: 3 });
-    await page.mouse.move(b!.x, b!.y, { steps: 6 });
-    await page.mouse.up();
-  }
-  throw new Error('could not drag the shape into place');
-}
 
 test.describe('Draw is locked until the pencil cup lesson is done', () => {
   test('locked at first, with a note that says how to unlock it', async ({ page }) => {
@@ -227,15 +168,15 @@ test('wall hook: Draw is open inside the lesson, and the step card goes with it'
   }
   await expect(page.getByTestId('draw-note')).toContainText('closed');
   await expect(stepNum(page)).toHaveText('2'); // the drawing counts: now pull it up
+  // "Start this step over" in the drawing screen: back to how step 2 began (½ in thick).
+  await expect(page.getByTestId('draw-start-over')).toBeDisabled();
+  await page.getByTestId('pull-minus').click();
+  await expect(page.getByTestId('pull-size')).toContainText('¼ in');
+  await page.getByTestId('draw-start-over').click();
+  await expect(page.getByTestId('pull-size')).toContainText('½ in');
+  await expect(stepNum(page)).toHaveText('2');
   await page.getByTestId('pull-plus').click(); // ½ in -> ¾ in
   await expect(stepNum(page)).toHaveText('3');
-  // "Start this step over" in the drawing screen goes back to the step's start (a thin hook).
-  await page.getByTestId('draw-start-over').click();
-  await expect(stepNum(page)).toHaveText('3');
-  await page
-    .getByTestId('draw-done')
-    .click({ trial: true })
-    .catch(() => {});
   await page.getByTestId('draw-back').click();
   await expect(page.getByTestId('workspace')).toBeVisible();
   await expect(stepNum(page)).toHaveText('3');

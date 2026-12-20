@@ -253,3 +253,9 @@ export const InfoIcon = (p: IconProps) => (
     <path d="M12 11v5M12 8v.1" />
   </Stroke>
 );
+
+export const RestartIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v5h5" />
+  </Stroke>
+);

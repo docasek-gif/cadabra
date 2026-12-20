@@ -27,6 +27,7 @@ import {
   PlusIcon,
   PrintIcon,
   RedoIcon,
+  RestartIcon,
   ResetViewIcon,
   ShapePicture,
   UndoIcon,
@@ -241,8 +242,6 @@ export default function Workspace({
         unit={unit}
         nice={nice}
         compact={compact}
-        canStartOver={canStartOver}
-        onStartOver={stepOver}
         onConfirm={(m) => {
           const r = confirmStep(guide, tree, m);
           if (r.passed > 0) saveGuide(r.guide, r.passed);
@@ -420,7 +419,11 @@ export default function Workspace({
     );
   }
 
-  const showBadge = issues !== null && !(check.status === 'done' && check.analysis.empty);
+  // While a lesson is half done, "separate pieces" and the like would only confuse: the badge
+  // comes back when the lesson is finished (the finished model is checked by a unit test).
+  const inLesson = guide?.kind === 'lesson' && !guide.done;
+  const showBadge =
+    issues !== null && !inLesson && !(check.status === 'done' && check.analysis.empty);
 
   return (
     <main class="workspace" data-testid="workspace">
@@ -442,6 +445,18 @@ export default function Workspace({
           </span>
         )}
         <div class="ws-actions">
+          {guide && !guide.done && (
+            <button
+              type="button"
+              class="top-btn"
+              data-testid="step-over"
+              aria-label="Start this step over"
+              disabled={!canStartOver}
+              onClick={stepOver}
+            >
+              <RestartIcon size={24} /> <span>Start this step over</span>
+            </button>
+          )}
           <button
             type="button"
             class="top-btn"
@@ -513,7 +528,7 @@ export default function Workspace({
             <div class="locked-note" role="status" data-testid="draw-locked-note">
               <LockIcon size={30} />
               <span>{DRAW_LOCKED_TEXT}</span>
-              <button type="button" class="step-btn" onClick={() => setLockedNote(false)}>
+              <button type="button" class="guide-btn" onClick={() => setLockedNote(false)}>
                 OK
               </button>
             </div>

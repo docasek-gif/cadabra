@@ -3,6 +3,22 @@
 // lesson (or a teacher's instructions) is open. Quiet: no sound, just a small "Nice!".
 import { useState } from 'preact/hooks';
 import { CheckCircleIcon, MinusIcon, PlusIcon, PrintIcon } from '../components/Icons';
+
+const SkipIcon = () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="20"
+    height="20"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="3"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M9 5l7 7-7 7" />
+  </svg>
+);
 import { formatLength, MM_PER_INCH, QUARTER_INCH_MM } from '../model/units';
 import type { Unit } from '../state/settings';
 import { currentStep, guideTitle, stepsOf } from './guide';
@@ -17,9 +33,6 @@ interface Props {
   nice: boolean;
   /** Smaller, for the header of the drawing screen. */
   compact?: boolean;
-  /** "Start this step over" can do something. */
-  canStartOver: boolean;
-  onStartOver: () => void;
   onConfirm: (measuredMm?: number) => void;
   onSkip: () => void;
   onPrint?: () => void;
@@ -28,17 +41,7 @@ interface Props {
 const MIN_MEASURE = QUARTER_INCH_MM;
 const MAX_MEASURE = 12 * MM_PER_INCH;
 
-export function StepCard({
-  guide,
-  unit,
-  nice,
-  compact,
-  canStartOver,
-  onStartOver,
-  onConfirm,
-  onSkip,
-  onPrint,
-}: Props) {
+export function StepCard({ guide, unit, nice, compact, onConfirm, onSkip, onPrint }: Props) {
   const steps = stepsOf(guide);
   const total = steps.length;
   const step = currentStep(guide);
@@ -66,7 +69,7 @@ export function StepCard({
           <div class="step-buttons">
             <button
               type="button"
-              class="step-btn primary"
+              class="guide-btn primary"
               data-testid="step-print"
               onClick={onPrint}
             >
@@ -110,8 +113,20 @@ export function StepCard({
         </div>
         {step.icon && !compact && (
           <span class="step-pic">
-            <StepIcon id={step.icon} />
+            <StepIcon id={step.icon} size={40} />
           </span>
+        )}
+        {!last && !compact && (
+          <button
+            type="button"
+            class="step-skip"
+            data-testid="step-skip"
+            aria-label="Skip this step"
+            onClick={onSkip}
+          >
+            Skip
+            <SkipIcon />
+          </button>
         )}
       </div>
 
@@ -154,27 +169,11 @@ export function StepCard({
           {manual && (
             <button
               type="button"
-              class="step-btn primary"
+              class="guide-btn primary"
               data-testid="step-confirm"
               onClick={() => onConfirm(step.check.type === 'measure' ? measure : undefined)}
             >
               {step.check.type === 'measure' ? 'Done measuring' : 'I did it'}
-            </button>
-          )}
-          {!compact && (
-            <button
-              type="button"
-              class="step-btn"
-              data-testid="step-over"
-              disabled={!canStartOver}
-              onClick={onStartOver}
-            >
-              Start this step over
-            </button>
-          )}
-          {!last && !compact && (
-            <button type="button" class="step-btn" data-testid="step-skip" onClick={onSkip}>
-              Skip
             </button>
           )}
         </div>

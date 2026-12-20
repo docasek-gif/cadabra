@@ -506,20 +506,6 @@ button:focus-visible {
   margin: 32px 0 14px;
 }
 
-.lessons-soon {
-  background: var(--card);
-  border-radius: 28px;
-  box-shadow: 0 5px 0 var(--shadow);
-  padding: 20px 28px;
-  font-weight: 600;
-  opacity: 0.75;
-}
-
-.lessons-soon p {
-  margin: 0;
-  font-size: 1.15rem;
-}
-
 .builds {
   display: flex;
   flex-wrap: wrap;
@@ -1703,7 +1689,7 @@ button:focus-visible {
   gap: 8px;
 }
 
-.step-btn {
+.guide-btn {
   border: 0;
   border-radius: 16px;
   background: #eef4fd;
@@ -1716,12 +1702,12 @@ button:focus-visible {
   gap: 8px;
 }
 
-.step-btn:disabled {
+.guide-btn:disabled {
   opacity: 0.4;
   cursor: default;
 }
 
-.step-btn.primary {
+.guide-btn.primary {
   background: #205fcc;
   color: #fff;
   box-shadow: 0 4px 0 #1a4a9e;
@@ -1894,4 +1880,49 @@ button:focus-visible {
 .overlay .panel {
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
+}
+
+.guide-btn {
+  white-space: nowrap;
+}
+
+.step-buttons:empty {
+  display: none;
+}
+
+.step-skip {
+  flex: none;
+  border: 0;
+  background: #eef4fd;
+  color: var(--ink);
+  border-radius: 16px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 1rem;
+}
+
+.step-slot {
+  width: min(520px, calc(100% - 100px));
+}
+
+.step-card {
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.step-foot {
+  gap: 8px;
+}
+
+.step-dots i {
+  height: 8px;
+}
+
+.switch-row .big-btn {
+  flex: none;
+  white-space: nowrap;
 }

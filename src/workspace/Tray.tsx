@@ -39,7 +39,7 @@ export function Tray({
         class={`tray-btn tray-outline${drawLocked ? ' tray-locked' : ''}`}
         data-testid="open-draw"
         aria-label={drawLocked ? 'Draw, locked' : drawingInProgress ? 'Draw, keep going' : 'Draw'}
-        aria-disabled={drawLocked}
+        data-locked={drawLocked}
         onClick={onDraw}
       >
         <ShapePicture kind="outline" color={hex('blue')} size={52} />

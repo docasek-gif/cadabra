@@ -4,6 +4,7 @@ import { expect, test, unlockDraw } from './fixtures';
 import { box, emptyTree, sphere } from '../../src/model/featureTree';
 import { pencilCup } from '../../src/model/samples';
 import { newProject, projectToFile } from '../../src/project/project';
+import { add, dragTo, press, shapes, stepNum } from '../helpers/lessonUi';
 
 test.setTimeout(120_000);
 
@@ -242,4 +243,147 @@ test('M6 workspace with letters', async ({ page }) => {
   await page.getByRole('button', { name: 'Reset view', exact: true }).click();
   await page.waitForTimeout(800);
   await page.screenshot(shot('m6-workspace-letters'));
+});
+
+// ---- Milestone 7: lessons and teacher files ----
+
+async function viewIt(page: Pg) {
+  await expect
+    .poll(() => page.evaluate(() => window.__cadabraWs?.snapshot().model?.volume ?? 0), {
+      timeout: 90_000,
+    })
+    .toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Reset view', exact: true }).click();
+  await page.waitForTimeout(700);
+}
+
+/** Play the pencil cup lesson up to (and including) the given step number being current. */
+async function cupUpTo(page: Pg, step: number) {
+  await page.getByTestId('lesson-pencil-cup').click();
+  await expect(page.getByTestId('step-card')).toBeVisible();
+  await add(page, 'cylinder');
+  if (step <= 2) return;
+  await press(page, 'Tall bigger', 8);
+  if (step <= 3) return;
+  await press(page, 'Wide bigger', 4);
+  if (step <= 4) return;
+  await add(page, 'cylinder');
+  if (step <= 5) return;
+  await page.getByRole('button', { name: 'Hole', exact: true }).click();
+  if (step <= 6) return;
+  await dragTo(page, (await shapes(page))[1]!.id, 0, 0);
+  if (step <= 7) return;
+  await press(page, 'Up bigger', 1);
+  await press(page, 'Tall bigger', 7);
+}
+
+test('M7 home with the lessons row (one done, one half way)', async ({ page }) => {
+  await page.goto('./');
+  await cupUpTo(page, 8); // finishes the pencil cup
+  await expect(page.getByTestId('step-title')).toHaveText('You did it!');
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await page.getByTestId('lesson-wall-hook').click();
+  await expect(page.getByTestId('step-card')).toBeVisible();
+  await page.getByTestId('open-draw').click();
+  await expect(page.getByTestId('draw-canvas')).toBeVisible();
+  for (const [x, y] of [
+    [-25.4, 50.8],
+    [25.4, 50.8],
+    [25.4, -25.4],
+    [0, -25.4],
+    [0, 25.4],
+    [-25.4, 25.4],
+    [-25.4, 50.8],
+  ] as const) {
+    await tapMm(page, x, y);
+  }
+  await page.getByTestId('pull-plus').click();
+  await expect(stepNum(page)).toHaveText('3');
+  await page.getByTestId('draw-back').click();
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await expect(page.getByTestId('lesson-wall-hook')).toHaveAttribute('data-state', 'going');
+  await expect(page.getByTestId('build-tile')).toHaveCount(2);
+  await page.screenshot(shot('m7-home-lessons'));
+});
+
+test('M7 workspace with a step card: make it a hole', async ({ page }) => {
+  await page.goto('./');
+  await cupUpTo(page, 5); // the second tube is added and selected: step 5, "Make it a hole"
+  await expect(page.getByTestId('step-title')).toHaveText('Make it a hole');
+  await viewIt(page);
+  await page.screenshot(shot('m7-workspace-step-card'));
+});
+
+test('M7 finished lesson', async ({ page }) => {
+  await page.goto('./');
+  await cupUpTo(page, 8);
+  await expect(page.getByTestId('step-title')).toHaveText('You did it!');
+  await viewIt(page);
+  await page.screenshot(shot('m7-lesson-done'));
+});
+
+test('M7 wall hook in the drawing screen', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('lesson-wall-hook').click();
+  await page.getByTestId('open-draw').click();
+  await expect(page.getByTestId('draw-canvas')).toBeVisible();
+  for (const [x, y] of [
+    [-25.4, 50.8],
+    [25.4, 50.8],
+    [25.4, -25.4],
+    [0, -25.4],
+    [0, 25.4],
+    [-25.4, 25.4],
+  ] as const) {
+    await tapMm(page, x, y);
+  }
+  await expect(page.getByTestId('step-title')).toHaveText('Draw a hook');
+  await page.mouse.move(5, 5);
+  await page.screenshot(shot('m7-wallhook-drawing'));
+  await tapMm(page, -25.4, 50.8);
+  await expect(page.getByTestId('draw-note')).toContainText('closed');
+  await expect
+    .poll(() => page.evaluate(() => window.__cadabraWs?.snapshot().model?.volume ?? 0), {
+      timeout: 90_000,
+    })
+    .toBeGreaterThan(0);
+  await page.waitForTimeout(900);
+  await page.mouse.move(5, 5);
+  await page.screenshot(shot('m7-wallhook-pull-up'));
+});
+
+test('M7 teacher instructions', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('open-file').setInputFiles('docs/teacher-files/name-tag.cadabra');
+  await expect(page.getByTestId('step-card')).toBeVisible();
+  await viewIt(page);
+  await page.screenshot(shot('m7-teacher-steps'));
+});
+
+test('M7 measuring step of Fit a cap', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('lesson-fit-a-cap').click();
+  await expect(page.getByTestId('step-measure')).toBeVisible();
+  await page.getByTestId('measure-plus').click();
+  await page.getByTestId('measure-plus').click();
+  await page.screenshot(shot('m7-fit-a-cap-measure'));
+});
+
+test('M7 locked Draw tile and its note', async ({ page }) => {
+  await page.goto('./');
+  await page.getByTestId('build-new').click();
+  await expect(page.getByTestId('workspace')).toBeVisible();
+  await page.getByTestId('open-draw').click();
+  await expect(page.getByTestId('draw-locked-note')).toBeVisible();
+  await page.screenshot(shot('m7-draw-locked'));
+});
+
+test('M7 settings: grown-up and teacher file maker', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByTestId('teacher-open').click();
+  await page.getByTestId('teacher-title').fill('Robot day');
+  await page.getByTestId('teacher-step-0').fill('Add a box for the body.');
+  await page.getByTestId('teacher-step-1').fill('Add a ball for the head.');
+  await page.screenshot(shot('m7-settings-teacher'));
 });
