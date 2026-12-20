@@ -23,6 +23,29 @@ function Svg({ size = 26, children }: P & { children: ComponentChildren }) {
   );
 }
 
+// Polish 1c: the plane choices when a sketch is started (the chosen plane is filled in).
+export const TopPlaneIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 15l9-4.5 9 4.5-9 4.5z" fill="currentColor" fill-opacity="0.18" />
+  </Svg>
+);
+export const FrontPlaneIcon = (p: P) => (
+  <Svg {...p}>
+    <rect x="5" y="5" width="14" height="14" fill="currentColor" fill-opacity="0.18" />
+  </Svg>
+);
+export const RightPlaneIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M8 4l9 4v12l-9-4z" fill="currentColor" fill-opacity="0.18" />
+  </Svg>
+);
+export const FacePickIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 8.5l8-4 8 4-8 4z" fill="currentColor" fill-opacity="0.35" />
+    <path d="M4 8.5v8l8 4 8-4v-8M12 12.5v8" />
+  </Svg>
+);
+
 export const SelectIcon = (p: P) => (
   <Svg {...p}>
     <path d="M6 3l12 8-5.5 1.5L15 19l-2.5 1.2-2.6-6.4L6 17z" />

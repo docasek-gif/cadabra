@@ -46,3 +46,35 @@ export function flatFaceAt(m: FaceMesh, tri: number): { point: V3; normal: V3 } 
   }
   return { point: p0, normal: u };
 }
+
+/**
+ * Polish 1c: the triangles (their corners' vertex numbers, three per triangle) of every flat
+ * face that lies on a sketch plane and faces the same way, so a face sketch can show the face
+ * it sits on. Empty when no face matches (for example after an earlier feature moved it), or
+ * when the matching faces have more than `maxTriangles` triangles (kept cheap to draw).
+ */
+export function facesOnPlane(m: FaceMesh, plane: { o: V3; n: V3 }, maxTriangles = 2000): number[] {
+  const f = m.faces;
+  if (!f) return [];
+  const n = plane.n;
+  const nl = Math.hypot(n[0], n[1], n[2]);
+  if (!(nl > 0)) return [];
+  const u: V3 = [n[0] / nl, n[1] / nl, n[2] / nl];
+  const off = plane.o[0] * u[0] + plane.o[1] * u[1] + plane.o[2] * u[2];
+  const out: number[] = [];
+  for (let i = 0; i + 1 < f.length; i += 2) {
+    const start = f[i]!;
+    const count = f[i + 1]!;
+    if (count < 3) continue;
+    const face = flatFaceAt(m, start / 3);
+    if (!face) continue;
+    const d = face.normal[0] * u[0] + face.normal[1] * u[1] + face.normal[2] * u[2];
+    const p = face.point;
+    const at = p[0] * u[0] + p[1] * u[1] + p[2] * u[2];
+    // Same direction and on the plane (the mesh is single precision: 0.01 mm is plenty).
+    if (d < 0.9999 || Math.abs(at - off) > 0.01) continue;
+    for (let k = start; k < start + count; k++) out.push(m.triangles[k]!);
+    if (out.length / 3 > maxTriangles) return [];
+  }
+  return out;
+}

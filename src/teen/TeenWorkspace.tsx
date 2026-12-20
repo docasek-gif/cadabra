@@ -9,6 +9,7 @@ import { newId, type FeatureTree } from '../model/featureTree';
 import { flatFaceAt } from '../model/meshFaces';
 import { deleteEntities, removeDim, setDim, type NewDim } from '../model/sketchEdit';
 import { BASE_PLANES, faceSide, planeOnFace, planeY } from '../model/sketchGeom';
+import { CURVED_FACE_NOTE, PLANE_CHOICES } from '../model/sketchPlanes';
 import { sketchStatus } from '../model/sketchSolve';
 import { newSketch } from '../model/sketchEdit';
 import {
@@ -64,13 +65,17 @@ import {
   DimIcon,
   ExportIcon,
   ExtrudeIcon,
+  FacePickIcon,
   FitIcon,
+  FrontPlaneIcon,
   KeysIcon,
   LineIcon,
   RectIcon,
   RevolveIcon,
+  RightPlaneIcon,
   SelectIcon,
   SketchIcon,
+  TopPlaneIcon,
   TrimIcon,
 } from './TeenIcons';
 import { TreePanel } from './TreePanel';
@@ -106,7 +111,7 @@ interface Props {
 
 type WsMode =
   | { kind: 'part' }
-  | { kind: 'pick' }
+  | { kind: 'pick'; face?: boolean }
   | { kind: 'sketch'; id: string }
   | { kind: 'feature'; draft: TeenFeature; isNew: boolean }
   | { kind: 'next'; sketchId: string }
@@ -118,6 +123,12 @@ const PLANE_WORDS: Record<BasePlane, string> = {
   top: 'the Top plane',
   front: 'the Front plane',
   right: 'the Right plane',
+};
+
+const PLANE_ICON: Record<BasePlane, () => preact.JSX.Element> = {
+  top: () => <TopPlaneIcon />,
+  front: () => <FrontPlaneIcon />,
+  right: () => <RightPlaneIcon />,
 };
 
 function whereText(sk: SketchItem): string {
@@ -484,7 +495,8 @@ export default function TeenWorkspace({
       const face = flatFaceAt(model.mesh, hit.triangle);
       const plane = face && planeOnFace(face.point, face.normal);
       if (!face || !plane) {
-        setNote("That face isn't flat. Pick a flat face or a plane.");
+        track('curved face');
+        setNote(CURVED_FACE_NOTE);
         return true;
       }
       startSketchOn(plane, { face: faceSide(face.normal) });
@@ -686,23 +698,45 @@ export default function TeenWorkspace({
           }
         />
       );
-    if (mode.kind === 'pick')
+    if (mode.kind === 'pick') {
+      const canFace = !!engine.model && engine.model.volume > 0;
       return (
         <aside class="side-panel" data-testid="pick-panel">
           <h2>New sketch</h2>
-          <p class="muted">Pick where to draw: a plane, or click a flat face of the part.</p>
+          <p class="muted">Where do you want to draw?</p>
           <div class="plane-btns">
-            {(['top', 'front', 'right'] as BasePlane[]).map((p) => (
+            {PLANE_CHOICES.map((c) => (
               <button
                 type="button"
-                key={p}
-                class="panel-btn"
-                data-testid={`plane-${p}`}
-                onClick={() => startSketchOn(BASE_PLANES[p], { base: p })}
+                key={c.plane}
+                class="big-choice"
+                data-testid={`plane-${c.plane}`}
+                onClick={() => startSketchOn(BASE_PLANES[c.plane], { base: c.plane })}
               >
-                {p[0]!.toUpperCase() + p.slice(1)} plane
+                {PLANE_ICON[c.plane]()}
+                <span>
+                  <strong>{c.title}</strong>
+                  <small>{c.hint}</small>
+                </span>
               </button>
             ))}
+            <button
+              type="button"
+              class="big-choice"
+              data-testid="plane-face"
+              aria-pressed={mode.face === true}
+              disabled={!canFace}
+              onClick={() => {
+                track('pick a face');
+                setMode({ kind: 'pick', face: true });
+              }}
+            >
+              <FacePickIcon />
+              <span>
+                <strong>On a face…</strong>
+                <small>{canFace ? 'tap a flat face of the part' : 'make a part first'}</small>
+              </span>
+            </button>
           </div>
           {note && (
             <p class="panel-note" role="alert">
@@ -716,6 +750,7 @@ export default function TeenWorkspace({
           </div>
         </aside>
       );
+    }
     if (mode.kind === 'next') {
       const sk = findSketch(tree, mode.sketchId);
       return (
@@ -817,6 +852,13 @@ export default function TeenWorkspace({
         <aside class="side-panel" data-testid="check-panel">
           <h2>Check</h2>
           {check.status === 'checking' && <p class="muted">Checking…</p>}
+          {check.status === 'checking' && hasContent(tree) && (
+            // Polish 1c: holds the place of the "Size …" line that comes with the result, so
+            // the Turn part buttons below don't jump down while they are being tapped.
+            <p class="muted" aria-hidden="true">
+              Size …
+            </p>
+          )}
           {check.status === 'failed' && (
             <p>The check couldn't run. Try again after the next change.</p>
           )}
@@ -1140,7 +1182,9 @@ export default function TeenWorkspace({
               }}
             />
           )}
-          {viewer && mode.kind === 'pick' && <PlanesOverlay viewer={viewer} unit={unit} />}
+          {viewer && mode.kind === 'pick' && !mode.face && (
+            <PlanesOverlay viewer={viewer} unit={unit} />
+          )}
 
           {sketch && status && sketch.entities.length > 0 && (
             <p
@@ -1254,7 +1298,11 @@ export default function TeenWorkspace({
             </p>
           )}
           {mode.kind === 'pick' && (
-            <p class="where-chip">Pick a plane on the right, or click a flat face of the part</p>
+            <p class={`where-chip ${mode.face ? 'face' : ''}`} data-testid="pick-chip">
+              {mode.face
+                ? 'Tap a flat face of the part'
+                : 'Pick Top, Front or Right on the right, or tap a flat face of the part'}
+            </p>
           )}
           {isFeatureMode(mode) && (
             <p class="where-chip">

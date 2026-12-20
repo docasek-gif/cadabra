@@ -2,7 +2,8 @@
 // not fully sized), its points, the sizes that are set, a "?" tag where a size is missing,
 // and the rubber band of whatever is being drawn. Drawn as SVG over the canvas, following
 // the camera.
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { facesOnPlane } from '../model/meshFaces';
 import {
   arcFromThree,
   arcGeom,
@@ -118,6 +119,42 @@ export function SketchOverlay({
   useViewerFrame(viewer);
   const proj = projector(viewer, sketch.plane);
   const pts = pointMap(sketch);
+
+  // Polish 1c: a sketch on a face shows that face, lightly filled (found again in the part
+  // as shown, by its stored plane; nothing is drawn if an earlier edit moved the face away).
+  const mesh = 'face' in sketch.on ? (viewer.currentModel?.mesh ?? null) : null;
+  const faceTris = useMemo(
+    () => (mesh ? facesOnPlane(mesh, sketch.plane) : []),
+    [mesh, sketch.plane],
+  );
+  // Its outline: the triangle sides that only one triangle uses.
+  const faceEdges = useMemo(() => {
+    const seen = new Map<string, [number, number] | null>();
+    for (let i = 0; i + 2 < faceTris.length; i += 3) {
+      for (let j = 0; j < 3; j++) {
+        const a = faceTris[i + j]!;
+        const b = faceTris[i + ((j + 1) % 3)]!;
+        const key = a < b ? `${a},${b}` : `${b},${a}`;
+        seen.set(key, seen.has(key) ? null : [a, b]);
+      }
+    }
+    return [...seen.values()].filter((e): e is [number, number] => e !== null);
+  }, [faceTris]);
+  let faceD = '';
+  let edgeD = '';
+  if (mesh && faceTris.length > 0) {
+    const v = mesh.vertices;
+    const at = (k: number) => {
+      const s = viewer.project({ x: v[k * 3]!, y: v[k * 3 + 1]!, z: v[k * 3 + 2]! });
+      return s.behind ? null : s;
+    };
+    for (let i = 0; i + 2 < faceTris.length; i += 3) {
+      const c = [at(faceTris[i]!), at(faceTris[i + 1]!), at(faceTris[i + 2]!)];
+      if (c.some((q) => !q)) continue;
+      faceD += pathOf(c) + 'Z ';
+    }
+    for (const [a, b] of faceEdges) edgeD += pathOf([at(a), at(b)]);
+  }
   const selEntity = selection && 'entity' in selection ? selection.entity : null;
   const selPoint = selection && 'point' in selection ? selection.point : null;
 
@@ -246,8 +283,10 @@ export function SketchOverlay({
 
   return (
     <svg class="sketch-overlay" data-testid="sketch-overlay" aria-hidden="true">
+      {faceD && <path d={faceD} class="sk-face" data-testid="sketch-face" />}
       <path d={pathOf(ax)} class="sk-axis" />
       <path d={pathOf(ay)} class="sk-axis" />
+      {edgeD && <path d={edgeD} class="sk-face-edge" />}
       {sketch.entities.map((e) => {
         const under = status.under.has(e.id);
         const sel = e.id === selEntity;
