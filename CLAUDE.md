@@ -8,6 +8,16 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 **Milestones 1–7 (kid mode v1): complete** (tags `m2-done` … `m7-done`; merged to `main` locally, NOT pushed).
 **Next: Milestone 8 (Teen mode: sketch and features)** on branch `milestone-8-teen-sketch`, built by an `opus` subagent.
 
+**Owner's plan (given while away, Saturday night): After m8-done: Polish 1 (below), tag polish1-done, then STOP and wait for the owner. Do NOT start Milestone 9.** Finish M8 completely first (gate, merge, tag `m8-done`, update CLAUDE.md); don't rush or interrupt it.
+Polish 1 = branch `polish-1`, same rules as every milestone (subagents with the model set explicitly, full gate, zoom into screenshots, merge and tag only when green, no pushing, stay inside `C:\CADabra`, two failed attempts → "Blocked"):
+
+1. Rotation (`opus`, extra care), kid and teen: three −/+ rows (tip forward/back, tip left/right, spin), 15° steps, a "Lay it down" button for quick 90° turns. Rotation stored as plain numbers per shape; old files keep opening (migrate with a test if the format needs a version bump). Each step = one undo step, autosaved. Works with the hole rule, print check, flat-on-the-bed and STL/3MF export (a rotated shape's lowest point sits on the plate). Tests incl. print files of rotated shapes.
+2. Lay on a face (`opus`): "Stick to a face": tap a face of another shape and the selected shape sits on it, turned to match (on a tube or cone, the curved side at the tapped spot). Tests + screenshot (e.g. a letter or box on the side of a tube). Also investigate bending letters around a tube: build it only if it reliably gives closed, printable meshes; otherwise don't, and write the findings under "Decisions made while owner was away".
+3. Premade flat shapes (`sonnet`), in kid Draw and the teen sketch: triangle, square, rectangle, pentagon, hexagon, octagon. Tap one, it's placed at a default size, drag to size (quarter-inch snapping in kid mode); it becomes an ordinary closed outline that can be pulled up, edited and undone.
+4. Sketch planes (`opus`, teen only): starting a sketch offers Front, Top and Right planes, plus "sketch on a face" for flat faces; add only what M8 didn't already do. Kid Draw stays on the floor.
+
+When all four are done and the gate is green (lint, typecheck, unit, Playwright Chromium + WebKit repeated runs, build; screenshots zoomed in and compared): merge, tag `polish1-done`, update CLAUDE.md, write a short plain-English report of what works and what's left, then STOP.
+
 **M8 progress (keep current; a fresh session picks up from here):**
 
 - Plan: teen items live in `tree.teen` (ordered list: sketch, extrude, cut, revolve; `src/model/teenTypes.ts`) and `tree.rollback` (how many are built; missing = all). Kid shapes stay in `tree.features`. Combine: kid solids joined → teen features in order → kid holes cut everything (kid-only trees build exactly as before). Versions stay 1; an older app keeps unknown tree fields (readProject clones the tree), so it opens a teen file showing only kid shapes, never crashes.
