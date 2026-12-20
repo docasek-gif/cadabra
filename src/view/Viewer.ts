@@ -215,6 +215,24 @@ export class Viewer {
     return { point: { ...hit.point }, triangle: hit.faceIndex };
   }
 
+  /**
+   * Every front-facing surface of the model under a screen point, nearest first, with which
+   * way the surface faces there (kid "Stick to a face", Polish 1d).
+   */
+  pickModelAll(clientX: number, clientY: number): { point: Vec3; normal: Vec3 }[] {
+    if (!this.modelMesh) return [];
+    this.rayFromClient(clientX, clientY);
+    this.scene.updateMatrixWorld();
+    const dir = this.raycaster.ray.direction;
+    const out: { point: Vec3; normal: Vec3 }[] = [];
+    for (const h of this.raycaster.intersectObject(this.modelMesh, false)) {
+      const n = h.face?.normal;
+      if (!n || n.dot(dir) >= 0) continue; // the back of a surface
+      out.push({ point: { ...h.point }, normal: { x: n.x, y: n.y, z: n.z } });
+    }
+    return out;
+  }
+
   /** The current mesh (teen mode finds flat faces in it). */
   get currentModel(): BuiltModel | null {
     return this.model;

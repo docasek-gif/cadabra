@@ -5,7 +5,7 @@
 import type { Feature, FeatureTree, OutlineShape, Vec3 } from './featureTree';
 import { MM_PER_INCH, QUARTER_INCH_MM } from './units';
 import { MAX_SIZE_MM } from './validate';
-import { arcThrough, outlineBox, pointInOutline } from './outline';
+import { arcThrough, flatten, outlineBox, pointInOutline } from './outline';
 import { IDENTITY, isRotated, mulVec, rotMatrix, rotOf, transpose, type Mat3 } from './rotation';
 import { MAX_LETTER_MM, textInkBox, textWidthMm } from './text';
 import type { Unit } from '../state/settings';
@@ -155,6 +155,70 @@ export function shapeFrame(f: Feature): Frame {
   const below = localSupport(f, down) - down.z * half;
   const cz = p.z + below; // the middle, so that the lowest point is at p.z
   return { m, t: { x: p.x - m[2] * half, y: p.y - m[5] * half, z: cz - m[8] * half } };
+}
+
+/**
+ * The position that puts the shape's own frame at `t` (its unturned bottom middle, in the
+ * world), for the turn the shape has: the opposite of `shapeFrame(f).t` (Polish 1d).
+ */
+export function positionForFrame(f: Feature, t: Vec3): Vec3 {
+  const rot = rotOf(f);
+  if (!rot) return { x: t.x, y: t.y, z: t.z };
+  const m = rotMatrix(rot);
+  const half = featureHeight(f) / 2;
+  const down = { x: -m[6], y: -m[7], z: -m[8] };
+  const below = localSupport(f, down) - down.z * half;
+  return { x: t.x + m[2] * half, y: t.y + m[5] * half, z: t.z + m[8] * half - below };
+}
+
+/**
+ * `featureContains` for many points: the shape's frame (and its outline or word box) is
+ * worked out once. A negative `eps` means "inside by at least that much" (drawn outlines:
+ * inside the outline itself, without the margin).
+ */
+export function containsTest(f: Feature, eps = 0.05): (pt: Vec3) => boolean {
+  const fr = shapeFrame(f);
+  const mt = transpose(fr.m);
+  const turned = isRotated(f);
+  const local = (pt: Vec3): Vec3 => {
+    const d = { x: pt.x - fr.t.x, y: pt.y - fr.t.y, z: pt.z - fr.t.z };
+    return turned ? mulVec(mt, d) : d;
+  };
+  if (f.kind === 'text') {
+    const ink = textInkBox(f.text, f.size);
+    return (pt) => {
+      const q = local(pt);
+      return (
+        Math.abs(q.x) <= ink.halfWidth + eps &&
+        q.y >= ink.minY - eps &&
+        q.y <= ink.maxY + eps &&
+        q.z >= -eps &&
+        q.z <= f.thickness + eps
+      );
+    };
+  }
+  if (f.kind === 'outline' && f.shape.type === 'path') {
+    const shape = f.shape;
+    const pts = flatten(shape);
+    return (pt) => {
+      const q = local(pt);
+      if (q.z < -eps || q.z > f.height + eps) return false;
+      if (eps > 0) return pointInOutline(shape, q.x, q.y, eps);
+      let inside = false;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const [xi, yi] = pts[i]!;
+        const [xj, yj] = pts[j]!;
+        if (yi > q.y !== yj > q.y && q.x < ((xj - xi) * (q.y - yi)) / (yj - yi) + xi) {
+          inside = !inside;
+        }
+      }
+      return inside;
+    };
+  }
+  return (pt) => {
+    const q = local(pt);
+    return localContains(f, q.x, q.y, q.z, eps);
+  };
 }
 
 /** The middle of the shape (of its unturned box), in the world. */

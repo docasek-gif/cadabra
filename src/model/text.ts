@@ -107,6 +107,35 @@ export function textInkBox(
 }
 
 /**
+ * Every letter's box (spaces left out), relative to the letters' position like textInkBox:
+ * x is the letter's width cell (its advance; kerning left out), y its ink from bottom to top.
+ * Used to check that every letter of a word stuck to a curved face touches it (Polish 1d).
+ */
+export function letterBoxes(
+  text: string,
+  capMm: number,
+): { x0: number; x1: number; y0: number; y1: number }[] {
+  const scale = fontSizeFor(capMm) / FONT_UNITS_PER_EM; // mm per font unit (x)
+  const perUnit = capMm / FONT_CAP_HEIGHT; // mm per font unit (y)
+  let x = -textWidthMm(text, capMm) / 2;
+  const out: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  for (const c of text) {
+    const w = (ADVANCE.get(c) ?? FONT_SPACE_ADVANCE) * scale;
+    const ink = INK.get(c);
+    if (c !== ' ' && ink) {
+      out.push({
+        x0: x,
+        x1: x + w,
+        y0: -capMm / 2 + ink[0] * perUnit,
+        y1: -capMm / 2 + ink[1] * perUnit,
+      });
+    }
+    x += w;
+  }
+  return out;
+}
+
+/**
  * The thinnest stroke of the font, as a share of the capital height (measured from the
  * underscore and the hyphen: 0.21). Used to tell when letters are too small to print.
  */

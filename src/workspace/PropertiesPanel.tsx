@@ -11,6 +11,7 @@ import { CopyIcon, MinusIcon, PlusIcon, TrashIcon } from '../components/Icons';
 import { isRotated, rotOf, type RotAxis } from '../model/rotation';
 import { layDownLabel, shapeName } from './actions';
 import { TurnControls, TurnIcon } from './TurnControls';
+import { StickIcon } from './StickIcon';
 
 interface Props {
   feature: Feature | null;
@@ -27,6 +28,10 @@ interface Props {
   onText: (word: string) => void;
   /** Id of letters just added: their word box takes the keyboard. */
   focusId: string | null;
+  /** "Stick" is waiting for a tap on another shape (Polish 1d). */
+  sticking?: boolean;
+  /** Press "Stick" (pressed again: stop). */
+  onStick?: () => void;
 }
 
 /** The word box for letters. Keeps what was typed; only a good word reaches the build. */
@@ -109,6 +114,8 @@ export function PropertiesPanel({
   onRemove,
   onText,
   focusId,
+  sticking = false,
+  onStick,
 }: Props) {
   // "Turn" swaps the size rows and colors for the turn rows (the panel keeps its size).
   // Picking another shape closes it again. (Hooks stay above the early return.)
@@ -128,6 +135,19 @@ export function PropertiesPanel({
     <aside class="props" data-testid="props" aria-label="Shape settings">
       <div class="props-head">
         <h2 data-testid="props-name">{shapeName(feature)}</h2>
+        {onStick && (
+          <button
+            type="button"
+            class="turn-btn stick-btn"
+            aria-label="Stick to a face"
+            aria-pressed={sticking}
+            data-testid="stick-button"
+            onClick={onStick}
+          >
+            <StickIcon size={26} />
+            <span>Stick</span>
+          </button>
+        )}
         <button
           type="button"
           class={`turn-btn ${isRotated(feature) ? 'turned' : ''}`}
