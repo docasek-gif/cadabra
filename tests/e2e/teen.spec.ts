@@ -11,15 +11,23 @@ const PI = Math.PI;
 const BLOCK = 40 * 30 * 10;
 const HOLE = PI * 25 * 10;
 
+// Right after a reload the test hook may not exist yet: report "no model" until it does.
 const volume = (page: Page) =>
   page.evaluate(() => {
-    const s = (window.__cadabraTeen as Hook).snapshot();
-    return s.model ? s.model.volume : -1;
+    const s = window.__cadabraTeen?.snapshot();
+    return s?.model ? s.model.volume : -1;
   });
+const hookReady = (page: Page) => page.waitForFunction(() => !!window.__cadabraTeen);
 const expectVolume = (page: Page, mm3: number) =>
   expect.poll(() => volume(page), { timeout: 90_000 }).toBeCloseTo(mm3, 0);
-const items = (page: Page) => page.evaluate(() => (window.__cadabraTeen as Hook).tree().teen ?? []);
-const mode = (page: Page) => page.evaluate(() => (window.__cadabraTeen as Hook).mode());
+const items = async (page: Page) => {
+  await hookReady(page);
+  return page.evaluate(() => (window.__cadabraTeen as Hook).tree().teen ?? []);
+};
+const mode = async (page: Page) => {
+  await hookReady(page);
+  return page.evaluate(() => (window.__cadabraTeen as Hook).mode());
+};
 
 async function newTeenPart(page: Page) {
   await page.goto('./');
@@ -30,7 +38,7 @@ async function newTeenPart(page: Page) {
   // Sizes in mm for these tests (inches are covered by the unit tests).
   await page.getByRole('group', { name: 'Units' }).getByRole('button', { name: 'mm' }).click();
   await expect
-    .poll(() => page.evaluate(() => (window.__cadabraTeen as Hook).snapshot().status), {
+    .poll(() => page.evaluate(() => window.__cadabraTeen?.snapshot().status ?? null), {
       timeout: 90_000,
     })
     .toBe('ready');

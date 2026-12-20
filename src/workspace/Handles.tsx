@@ -3,7 +3,7 @@
 // the bottom (drag up/down to lift it off the floor). They are plain buttons floating
 // over the 3D view, so they are big enough for a finger; they follow the shape because
 // the view tells them after every draw where to be.
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { Feature, FeatureTree } from '../model/featureTree';
 import {
   featureHeight,
@@ -89,8 +89,10 @@ export function Handles({ only, viewer, feature, tree, unit, change }: Props) {
   live.current = { feature, tree, unit, change };
   const drag = useRef<{ which: HandleName; id: number; offset: number; key: string } | null>(null);
 
-  // Put the handles where the shape is, after every draw of the 3D view.
-  useEffect(() => {
+  // Put the handles where the shape is, after every draw of the 3D view. A layout effect, so
+  // a newly shown handle is placed before the screen is painted (Preact runs plain effects
+  // a frame later, and a handle shown for a moment at the wrong spot can be grabbed there).
+  useLayoutEffect(() => {
     if (!viewer) return;
     const place = () => {
       const f = live.current.feature;
@@ -116,29 +118,49 @@ export function Handles({ only, viewer, feature, tree, unit, change }: Props) {
 
   if (!feature) return null;
 
+  // A drag listens on the whole window: WebKit drops the pointer capture when the captured
+  // element moves, and these handles move with the shape while they are dragged.
+  const stopDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopDrag.current?.(), []);
+
   const onDown = (which: HandleName) => (e: PointerEvent) => {
     if (!viewer || (e.pointerType === 'mouse' && e.button !== 0)) return;
     e.stopPropagation();
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const offset = startOffset(feature, which, viewer.rayFromClient(e.clientX, e.clientY));
+    stopDrag.current?.();
     drag.current = { which, id: e.pointerId, offset, key: `handle-${++dragCounter}` };
-  };
-  const onMove = (e: PointerEvent) => {
-    const d = drag.current;
-    const { feature: f, tree: t, unit: u, change: ch } = live.current;
-    if (!d || e.pointerId !== d.id || !viewer || !f) return;
-    const next = dragHandle(f, d.which, viewer.rayFromClient(e.clientX, e.clientY), d.offset, u);
-    if (next) ch(replaceFeature(t, next), d.key);
-  };
-  const onUp = (e: PointerEvent) => {
-    if (drag.current && e.pointerId === drag.current.id) drag.current = null;
+    const onMove = (ev: PointerEvent) => {
+      const d = drag.current;
+      const { feature: f, tree: t, unit: u, change: ch } = live.current;
+      if (!d || ev.pointerId !== d.id || !f) return;
+      const next = dragHandle(
+        f,
+        d.which,
+        viewer.rayFromClient(ev.clientX, ev.clientY),
+        d.offset,
+        u,
+      );
+      if (next) ch(replaceFeature(t, next), d.key);
+    };
+    const onUp = (ev: PointerEvent) => {
+      if (drag.current && ev.pointerId !== drag.current.id) return;
+      stopDrag.current?.();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    stopDrag.current = () => {
+      drag.current = null;
+      stopDrag.current = null;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
   };
   const common = (which: HandleName) => ({
     onPointerDown: onDown(which),
-    onPointerMove: onMove,
-    onPointerUp: onUp,
-    onPointerCancel: onUp,
     ref: (el: HTMLDivElement | null) => {
       els.current[which] = el;
     },

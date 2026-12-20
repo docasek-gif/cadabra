@@ -257,6 +257,7 @@ main session instead).
 - M8: lesson and teacher-file builds always open in the kid workspace, even in teen mode (their steps are kid steps); Home in teen mode hides the kid Lessons row and shows a "New part" card.
 - M8: feature reorder (dragging items in the tree) is left out; delete (with a confirmation listing what depends on it), rename and switch off are in.
 - M8: when a part is opened and a later feature is broken, the engine sends the part built up to just before that feature (`fallback`), shown only if nothing good is on screen yet; a failed rebuild still never replaces a model that is shown.
+- M8: the kid size handles are now placed before the screen is painted, and a handle drag listens on the whole window. Found by a WebKit failure in the M8 gate (1 of 5 runs, the existing "dragging a handle" test): a handle that had just appeared could be grabbed for a moment at the wrong spot, and WebKit drops the pointer capture when the dragged handle moves (the same WebKit behavior as the rollback bar). What kids see and do is unchanged; the test itself was not changed.
 
 ## Measurements per milestone
 
