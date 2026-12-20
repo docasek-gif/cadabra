@@ -1,0 +1,69 @@
+{
+ "app": "Cadabra",
+ "format": 1,
+ "savedWith": "0.1.0",
+ "name": "Name tag",
+ "createdAt": 1766000000000,
+ "updatedAt": 1766000000000,
+ "rev": 0,
+ "tree": {
+  "version": 1,
+  "features": [
+   {
+    "id": "tag1",
+    "name": "Tag",
+    "color": "blue",
+    "mode": "solid",
+    "position": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "kind": "box",
+    "size": {
+     "x": 38.1,
+     "y": 25.4,
+     "z": 6.35
+    }
+   }
+  ]
+ },
+ "past": [],
+ "future": [],
+ "teacher": {
+  "title": "Name tag",
+  "steps": [
+   {
+    "title": "Make it wider",
+    "text": "Tap + next to Wide until the tag is 2 in wide.",
+    "icon": "wide",
+    "check": {
+     "type": "has",
+     "kind": "box",
+     "minWidth": 50.8
+    }
+   },
+   {
+    "title": "Add your name",
+    "text": "Tap Letters and type your name.",
+    "icon": "letters",
+    "check": {
+     "type": "has",
+     "kind": "text"
+    }
+   },
+   {
+    "title": "Put the name on the tag",
+    "text": "Drag the letters onto the tag. Lift them with Up so they sit on top.",
+    "icon": "move",
+    "check": {
+     "type": "confirm"
+    }
+   },
+   {
+    "text": "Look at your tag from all sides. Then print it!",
+    "icon": "print"
+   }
+  ]
+ }
+}

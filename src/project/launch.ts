@@ -3,8 +3,8 @@
 import { track } from '../log/breadcrumbs';
 import { recordError } from '../log/errorLog';
 import type { FeatureTree } from '../model/featureTree';
-import { lessonGuide } from '../lessons/guide';
-import { lessonById } from '../lessons/lessons';
+import { lessonGuide } from '../lessons/guideData';
+import { lessonInfo } from '../lessons/lessonList';
 import { readProgress, setProgress } from '../lessons/progress';
 import type { Guide } from '../lessons/types';
 import { emptyTree } from '../model/featureTree';
@@ -64,7 +64,7 @@ export async function startLesson(
   id: string,
   deps: EditorDeps = defaultDeps,
 ): Promise<ProjectEditor | null> {
-  const lesson = lessonById(id);
+  const lesson = lessonInfo(id);
   if (!lesson) return null;
   const saved = readProgress()[id];
   if (saved) {

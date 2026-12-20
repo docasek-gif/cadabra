@@ -9,7 +9,7 @@ import { emptyTree, newId, type FeatureTree } from '../model/featureTree';
 import { repairTree } from '../model/repair';
 import { validateTree } from '../model/validate';
 import { MAX_UNDO } from './history';
-import { readGuide, readTeacher, teacherGuide, teacherOf } from '../lessons/guide';
+import { readGuide, readTeacher, teacherGuide, teacherOf } from '../lessons/guideData';
 import type { Guide } from '../lessons/types';
 
 export const PROJECT_FORMAT = 1;

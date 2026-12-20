@@ -5,7 +5,8 @@ import { useState } from 'preact/hooks';
 import { CheckCircleIcon, MinusIcon, PlusIcon, PrintIcon } from '../components/Icons';
 import { formatLength, MM_PER_INCH, QUARTER_INCH_MM } from '../model/units';
 import type { Unit } from '../state/settings';
-import { currentStep, fillUnits, guideTitle, stepsOf } from './guide';
+import { currentStep, guideTitle, stepsOf } from './guide';
+import { fillUnits } from './guideData';
 import { StepIcon } from './StepIcon';
 import type { Guide } from './types';
 

@@ -1,6 +1,6 @@
 // The home screen: start a new build, open a file, or go back to a saved build.
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { LESSONS } from '../lessons/lessons';
+import { LESSON_LIST } from '../lessons/lessonList';
 import { LessonPicture } from '../lessons/LessonPicture';
 import { readProgress } from '../lessons/progress';
 import {
@@ -132,9 +132,9 @@ export function Home({
 
       <h2 class="section-title">Lessons</h2>
       <section class="lessons" data-testid="lessons">
-        {LESSONS.map((l, i) => {
+        {LESSON_LIST.map((l, i) => {
           const p = progress[l.id];
-          const total = l.steps.length;
+          const total = l.stepCount;
           const state = p?.done ? 'done' : p && p.step > 0 ? 'going' : 'new';
           return (
             <button

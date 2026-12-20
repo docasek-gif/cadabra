@@ -2,7 +2,7 @@
 // one is at. Kept in localStorage (written synchronously, so a crash can't lose it) and
 // read back defensively. The build itself also carries its step (project.guide), so this
 // is only the index the Home screen needs.
-import { lessonById } from './lessons';
+import { lessonInfo } from './lessonList';
 
 const KEY = 'cadabra.lessons.v1';
 
@@ -21,11 +21,11 @@ export function readProgress(): ProgressMap {
     const lessons = (raw as { lessons?: unknown }).lessons;
     if (typeof lessons !== 'object' || lessons === null) return out;
     for (const [id, v] of Object.entries(lessons)) {
-      const lesson = lessonById(id);
+      const lesson = lessonInfo(id);
       if (!lesson || typeof v !== 'object' || v === null) continue;
       const p = v as Record<string, unknown>;
       if (typeof p.projectId !== 'string' || !p.projectId || p.projectId.length > 100) continue;
-      const total = lesson.steps.length;
+      const total = lesson.stepCount;
       const done = p.done === true;
       const step =
         typeof p.step === 'number' && Number.isInteger(p.step) && p.step >= 0

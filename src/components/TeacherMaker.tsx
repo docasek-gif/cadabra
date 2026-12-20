@@ -8,7 +8,7 @@ import {
   MAX_TEACHER_TITLE,
   readTeacher,
   teacherGuide,
-} from '../lessons/guide';
+} from '../lessons/guideData';
 import { track } from '../log/breadcrumbs';
 import { downloadBlob } from '../project/fileIO';
 import { fileNameFor, newProject, projectToFile, type ProjectSummary } from '../project/project';

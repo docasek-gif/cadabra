@@ -1,6 +1,6 @@
 // Screenshots of each screen, saved into docs/screenshots/ (npm run screens).
 // Not part of the normal test run, so ordinary runs never rewrite the images.
-import { expect, test } from '@playwright/test';
+import { expect, test, unlockDraw } from './fixtures';
 import { box, emptyTree, sphere } from '../../src/model/featureTree';
 import { pencilCup } from '../../src/model/samples';
 import { newProject, projectToFile } from '../../src/project/project';
@@ -165,6 +165,7 @@ async function tapMm(page: Pg, x: number, y: number) {
   await page.mouse.up();
 }
 async function startDrawing(page: Pg) {
+  await unlockDraw(page);
   await page.goto('./');
   await page.getByTestId('build-new').click();
   await expect(page.getByTestId('workspace')).toBeVisible();

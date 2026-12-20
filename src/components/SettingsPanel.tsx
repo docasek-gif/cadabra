@@ -4,7 +4,12 @@ import { downloadLog } from '../log/exportLog';
 import type { Unit } from '../state/settings';
 import { PRINTER_PRESETS } from '../print/presets';
 import { CloseIcon, DownloadIcon } from './Icons';
-import { TeacherMaker } from './TeacherMaker';
+import { lazy, Suspense } from 'preact/compat';
+
+// Only grown-ups who open it need this part.
+const TeacherMaker = lazy(() =>
+  import('./TeacherMaker').then((m) => ({ default: m.TeacherMaker })),
+);
 
 interface Props {
   unit: Unit;
@@ -72,7 +77,9 @@ export function SettingsPanel({
           </button>
         </div>
         <p class="hint">Teachers can make a starter file with steps for the class.</p>
-        <TeacherMaker />
+        <Suspense fallback={null}>
+          <TeacherMaker />
+        </Suspense>
         <p class="hint">If something broke, save the log and send it to the app maker.</p>
         <button
           type="button"
