@@ -72,7 +72,8 @@ export function regularCorners(n: number, r: number): Pt[] {
 export function widthPerRadius(n: number): number {
   let lo = Infinity;
   let hi = -Infinity;
-  for (const [x] of regularCorners(n, 1)) {
+  for (let k = 0; k < n; k++) {
+    const x = Math.cos(((-90 - 180 / n + (k * 360) / n) * Math.PI) / 180);
     lo = Math.min(lo, x);
     hi = Math.max(hi, x);
   }
@@ -88,7 +89,8 @@ export function radiusForWidth(n: number, across: number): number {
 export const sideForRadius = (n: number, r: number): number => 2 * r * Math.sin(Math.PI / n);
 
 /** Corner distance for a given side length. */
-export const radiusForSide = (n: number, side: number): number => side / (2 * Math.sin(Math.PI / n));
+export const radiusForSide = (n: number, side: number): number =>
+  side / (2 * Math.sin(Math.PI / n));
 
 /** The size of a premade shape: how wide, and (rectangle only) how high. All mm. */
 export interface PremadeSize {
