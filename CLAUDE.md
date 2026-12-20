@@ -8,6 +8,8 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 **Milestones 1–8: complete** (kid mode v1 = M1–M7; teen sketch and features = M8; tags `m2-done` … `m8-done`; merged to `main` locally, NOT pushed).
 **Now: Polish 1** (owner's plan below), then STOP. Milestone 9 is NOT to be started.
 
+**Owner update (latest; overrides any earlier "keep working through the milestones" instruction): stop after Polish 1.** Finish 1c and 1d as planned, tag `polish1-done`, write the short plain-English report, then STOP and wait for the owner. Do NOT start Milestone 9 (or 10–12).
+
 **Owner's plan (given while away, Saturday night): After m8-done: Polish 1 (below), tag polish1-done, then STOP and wait for the owner. Do NOT start Milestone 9.** Finish M8 completely first (gate, merge, tag `m8-done`, update CLAUDE.md); don't rush or interrupt it.
 Polish 1 = branch `polish-1`, same rules as every milestone (subagents with the model set explicitly, full gate, zoom into screenshots, merge and tag only when green, no pushing, stay inside `C:\CADabra`, two failed attempts → "Blocked"):
 
@@ -61,7 +63,7 @@ When all four are done and the gate is green (lint, typecheck, unit, Playwright 
 
 **Polish list (seen in review, not blocking):** the "You did it!"/step card can cover the top of tall models (the view isn't shifted for it); in the Wall hook lesson's drawing screen the card still says "Tap Draw"; a teacher-file build shows "Ready to print" mid-steps while lessons hide it; no "do this lesson again" for a finished lesson; build tiles on Home use a shape icon unrelated to the build (M4 note).
 M6 review: the first hand-in passed every test but its screenshot showed letters with no top faces (overlapping outlines in the font → open meshes, also in STL/3MF). Sent back once; fixed in the font with tests that fail on the old font. Lesson: always zoom into screenshots, tests can miss what a kid sees.
-The owner is away and asked Claude to work through the milestones alone, one branch per
+The owner is away and asked Claude to work alone (now only through Polish 1, then stop; see the owner update above), one branch per
 milestone, merging to `main` and tagging `mN-done` only when unit + Playwright tests and the
 build pass. **Do not push until the owner says so.** Rules for working alone: if something
 still fails after two honest fix attempts, stop and write it under "Blocked"; record choices
