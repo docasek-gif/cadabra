@@ -7,12 +7,17 @@ import { bounds, edgeCheck, parseStl } from '../helpers/printFiles';
 test.setTimeout(150_000);
 
 type Hook = NonNullable<Window['__cadabraWs']>;
-const features = (page: Page) =>
-  page.evaluate(() => (window.__cadabraWs as Hook).tree().features) as Promise<Feature[]>;
+// The test hook appears a moment after the screen does (and after a reload), so wait for it.
+const hookReady = (page: Page) => page.waitForFunction(() => !!window.__cadabraWs);
+const features = async (page: Page) => {
+  await hookReady(page);
+  return (await page.evaluate(() => (window.__cadabraWs as Hook).tree().features)) as Feature[];
+};
 const volume = (page: Page) =>
   page.evaluate(() => {
-    const m = (window.__cadabraWs as Hook).snapshot();
-    return m.model ? m.model.volume : -1;
+    const ws = window.__cadabraWs as Hook | undefined;
+    const m = ws?.snapshot();
+    return m?.model ? m.model.volume : -1;
   });
 
 async function newBuild(page: Page) {
@@ -48,8 +53,10 @@ async function dragMm(page: Page, from: [number, number], to: [number, number]) 
   await page.mouse.move(b.x, b.y, { steps: 4 });
   await page.mouse.up();
 }
-const draft = (page: Page) =>
-  page.evaluate(() => (window.__cadabraWs as Hook).tree().draft ?? null);
+const draft = async (page: Page) => {
+  await hookReady(page);
+  return page.evaluate(() => (window.__cadabraWs as Hook).tree().draft ?? null);
+};
 
 const IN = 25.4;
 
