@@ -9,10 +9,17 @@ export interface Settings {
   unit: Unit;
   /** Id of the printer preset (print/presets.ts). */
   printer: string;
+  /** A grown-up switched Draw on for good (Settings > Grown-up). */
+  drawUnlocked: boolean;
 }
 
 const KEY = 'cadabra.settings.v1';
-export const DEFAULTS: Settings = { mode: 'kid', unit: 'in', printer: DEFAULT_PRINTER_ID };
+export const DEFAULTS: Settings = {
+  mode: 'kid',
+  unit: 'in',
+  printer: DEFAULT_PRINTER_ID,
+  drawUnlocked: false,
+};
 
 export function loadSettings(): Settings {
   try {
@@ -23,6 +30,7 @@ export function loadSettings(): Settings {
       mode: parsed.mode === 'teen' ? 'teen' : 'kid',
       unit: parsed.unit === 'mm' ? 'mm' : 'in',
       printer: presetById(parsed.printer).id,
+      drawUnlocked: parsed.drawUnlocked === true,
     };
   } catch {
     return { ...DEFAULTS };

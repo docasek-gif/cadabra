@@ -4,6 +4,11 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { EngineClient, type EngineSnapshot } from '../engine/client';
 import { track } from '../log/breadcrumbs';
+import { drawAccess, DRAW_LOCKED_TEXT, readUsedDraw, writeUsedDraw } from '../lessons/drawUnlock';
+import { advanceGuide, confirmStep, skipStep, startOverTree } from '../lessons/guide';
+import { readProgress, setProgress } from '../lessons/progress';
+import { StepCard } from '../lessons/StepCard';
+import type { Guide } from '../lessons/types';
 import { PALETTE } from '../model/colors';
 import type { FeatureTree } from '../model/featureTree';
 import { featureHeight, stepRow, type SizeKey } from '../model/geometry';
@@ -22,11 +27,13 @@ import {
   PlusIcon,
   PrintIcon,
   RedoIcon,
+  RestartIcon,
   ResetViewIcon,
   ShapePicture,
   UndoIcon,
   WarnIcon,
   CheckCircleIcon,
+  LockIcon,
 } from '../components/Icons';
 import {
   addShape,
@@ -71,12 +78,23 @@ interface Props {
   unit: Unit;
   /** Id of the chosen printer preset. */
   printerId: string;
+  /** A grown-up switched Draw on in Settings. */
+  drawUnlocked: boolean;
+  /** Something the file left out (damaged instructions): shown once, then dismissed. */
+  notice?: string | null;
   onHome: () => void;
 }
 
 const hex = (id: string) => PALETTE.find((c) => c.id === id)?.hex ?? '#3cc48d';
 
-export default function Workspace({ editor, unit, printerId, onHome }: Props) {
+export default function Workspace({
+  editor,
+  unit,
+  printerId,
+  drawUnlocked,
+  notice,
+  onHome,
+}: Props) {
   const client = useMemo(() => new EngineClient(), []);
   const [engine, setEngine] = useState(client.snapshot);
   const [ed, setEd] = useState<EditorSnapshot>(editor.snapshot);
@@ -84,6 +102,9 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [printOpen, setPrintOpen] = useState(false);
   const [check, setCheck] = useState<PrintCheck>({ status: 'checking' });
+  const [nice, setNice] = useState(false);
+  const [lockedNote, setLockedNote] = useState(false);
+  const [noteShown, setNoteShown] = useState(notice ?? null);
   const settled = useRef(false);
   // The drawing screen. A reload in the middle of a drawing puts the child back in it.
   const [drawing, setDrawing] = useState<{ createdId: string | null } | null>(() => {
@@ -97,6 +118,7 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
   const reveal = useRef<string | null>(null);
 
   const tree = ed.project.tree;
+  const guide = ed.project.guide;
   const selected = tree.features.find((f) => f.id === selectedId) ?? null;
 
   // Latest values for the callbacks the 3D view keeps (they must not go stale).
@@ -153,6 +175,87 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
     };
   }, [tree, printer, client]);
   const issues = check.status === 'done' ? checkPrintable(check.analysis, printer) : null;
+
+  // Lessons: save the guide (with the lesson index the Home screen reads), and show "Nice!".
+  const saveGuide = (g: Guide, passed: number) => {
+    editor.setGuide(g);
+    if (g.kind === 'lesson' && g.lessonId) {
+      setProgress(g.lessonId, { projectId: editor.project.id, step: g.step, done: g.done });
+    }
+    if (passed > 0) {
+      track(`step done (${passed})`);
+      setNice(true);
+    }
+  };
+  // The build changed (or just opened): is the current step done?
+  useEffect(() => {
+    if (!guide) return;
+    if (guide.stepStart === null && !guide.done) {
+      saveGuide({ ...guide, stepStart: tree }, 0);
+      return;
+    }
+    const r = advanceGuide(guide, tree);
+    if (r.passed > 0) saveGuide(r.guide, r.passed);
+  }, [tree, guide]);
+  // Opening a lesson build keeps the lesson index in step with the build.
+  useEffect(() => {
+    const g = editor.project.guide;
+    if (g?.kind === 'lesson' && g.lessonId) {
+      setProgress(g.lessonId, { projectId: editor.project.id, step: g.step, done: g.done });
+    }
+  }, [editor]);
+  useEffect(() => {
+    if (!nice) return;
+    const t = setTimeout(() => setNice(false), 1800);
+    return () => clearTimeout(t);
+  }, [nice]);
+  // A drawn shape means Draw stays open for good.
+  const hasDrawn = tree.features.some((f) => f.kind === 'outline');
+  useEffect(() => {
+    if (hasDrawn) writeUsedDraw(true);
+  }, [hasDrawn]);
+  const progress = useMemo(() => readProgress(), [guide]);
+  const access = drawAccess({
+    grownUpSwitch: drawUnlocked,
+    progress,
+    usedDraw: hasDrawn || readUsedDraw() === true,
+    openLessonId: guide?.kind === 'lesson' ? guide.lessonId : undefined,
+  });
+  const drawLocked = access === null;
+  const canStartOver =
+    !!guide &&
+    !guide.done &&
+    guide.stepStart !== null &&
+    JSON.stringify(guide.stepStart) !== JSON.stringify(tree);
+  const stepOver = () => {
+    if (!guide) return;
+    const t = startOverTree(guide);
+    if (!t) return;
+    track('start step over');
+    setSelectedId(null);
+    change(t);
+  };
+  const stepCard = (compact: boolean) =>
+    guide && (
+      <StepCard
+        guide={guide}
+        unit={unit}
+        nice={nice}
+        compact={compact}
+        onConfirm={(m) => {
+          const r = confirmStep(guide, tree, m);
+          if (r.passed > 0) saveGuide(r.guide, r.passed);
+        }}
+        onSkip={() => {
+          const r = skipStep(guide, tree);
+          if (r.passed > 0) saveGuide(r.guide, 0);
+        }}
+        onPrint={() => {
+          track('open print');
+          setPrintOpen(true);
+        }}
+      />
+    );
 
   // The build has shown without crashing: opening it counts as having worked.
   const shown =
@@ -256,6 +359,11 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
     setFocusId(kind === 'text' ? r.id : null);
   };
   const openDrawing = () => {
+    if (drawLocked) {
+      track('draw is locked');
+      setLockedNote(true);
+      return;
+    }
     track('open draw');
     setSelectedId(null);
     setDrawing({ createdId: null });
@@ -300,6 +408,9 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
         engine={engine}
         initialCreatedId={drawing.createdId}
         canUndo={ed.canUndo}
+        stepCard={stepCard(true)}
+        onStepOver={guide ? stepOver : undefined}
+        canStepOver={canStartOver}
         change={change}
         undo={() => editor.undo()}
         onRetry={() => client.retry()}
@@ -308,7 +419,11 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
     );
   }
 
-  const showBadge = issues !== null && !(check.status === 'done' && check.analysis.empty);
+  // While a lesson is half done, "separate pieces" and the like would only confuse: the badge
+  // comes back when the lesson is finished (the finished model is checked by a unit test).
+  const inLesson = guide?.kind === 'lesson' && !guide.done;
+  const showBadge =
+    issues !== null && !inLesson && !(check.status === 'done' && check.analysis.empty);
 
   return (
     <main class="workspace" data-testid="workspace">
@@ -330,6 +445,18 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
           </span>
         )}
         <div class="ws-actions">
+          {guide && !guide.done && (
+            <button
+              type="button"
+              class="top-btn"
+              data-testid="step-over"
+              aria-label="Start this step over"
+              disabled={!canStartOver}
+              onClick={stepOver}
+            >
+              <RestartIcon size={24} /> <span>Start this step over</span>
+            </button>
+          )}
           <button
             type="button"
             class="top-btn"
@@ -364,7 +491,12 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
       </header>
 
       <div class="ws-body">
-        <Tray onAdd={add} onDraw={openDrawing} drawingInProgress={tree.draft !== undefined} />
+        <Tray
+          onAdd={add}
+          onDraw={openDrawing}
+          drawingInProgress={tree.draft !== undefined}
+          drawLocked={drawLocked}
+        />
 
         <div class="ws-stage">
           <ModelView
@@ -376,6 +508,31 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
             selectedId={selected?.id ?? null}
           />
           <Handles viewer={viewer} feature={selected} tree={tree} unit={unit} change={change} />
+
+          {noteShown && (
+            <p class="notice stage-notice" role="alert" data-testid="ws-notice">
+              {noteShown}
+              <button
+                type="button"
+                class="notice-x"
+                aria-label="Dismiss"
+                onClick={() => setNoteShown(null)}
+              >
+                OK
+              </button>
+            </p>
+          )}
+
+          {guide && <div class="step-slot">{stepCard(false)}</div>}
+          {lockedNote && (
+            <div class="locked-note" role="status" data-testid="draw-locked-note">
+              <LockIcon size={30} />
+              <span>{DRAW_LOCKED_TEXT}</span>
+              <button type="button" class="guide-btn" onClick={() => setLockedNote(false)}>
+                OK
+              </button>
+            </div>
+          )}
 
           {tree.features.length > 0 && (
             <div
@@ -422,7 +579,7 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
             </button>
           )}
 
-          {tree.features.length === 0 && engine.status !== 'loading' && (
+          {tree.features.length === 0 && !guide && engine.status !== 'loading' && (
             <p class="empty-hint">Tap a shape on the left to start!</p>
           )}
 

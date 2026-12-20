@@ -9,6 +9,7 @@ import type { FeatureTree } from '../model/featureTree';
 import { canRedo, canUndo, commit, redo, startHistory, undo, type UndoState } from './history';
 import { readJournal, writeJournal } from './journal';
 import { askToKeepData, getProject, putProject } from './projectDb';
+import type { Guide } from '../lessons/types';
 import { PROJECT_FORMAT, cleanName, newProject, readProject, type Project } from './project';
 
 export type SaveStatus = 'saved' | 'saving' | 'failed';
@@ -74,7 +75,7 @@ export class ProjectEditor {
 
   /** A brand-new build, saved right away. */
   static create(
-    opts: { name?: string; tree?: FeatureTree } = {},
+    opts: { name?: string; tree?: FeatureTree; guide?: Guide } = {},
     deps = defaultDeps,
   ): ProjectEditor {
     const e = new ProjectEditor(newProject({ ...opts, now: deps.now() }), deps);
@@ -152,6 +153,13 @@ export class ProjectEditor {
     if (!canRedo(this.h)) return;
     track('redo');
     this.apply(redo(this.h));
+  }
+
+  /** Where the build is in a lesson. Saved like any change, but it is not an undo step. */
+  setGuide(guide: Guide): void {
+    if (this.closed) return;
+    this.meta = { ...this.meta, guide };
+    this.touched();
   }
 
   rename(name: string): void {

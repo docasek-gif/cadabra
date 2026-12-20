@@ -1,6 +1,16 @@
 // The home screen: start a new build, open a file, or go back to a saved build.
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { CubeLogo, FolderIcon, GearIcon, PlusIcon, ShapePicture } from '../components/Icons';
+import { LESSON_LIST } from '../lessons/lessonList';
+import { LessonPicture } from '../lessons/LessonPicture';
+import { readProgress } from '../lessons/progress';
+import {
+  CheckIcon,
+  CubeLogo,
+  FolderIcon,
+  GearIcon,
+  PlusIcon,
+  ShapePicture,
+} from '../components/Icons';
 import { ModeSwitch } from '../components/ModeSwitch';
 import { FILE_MESSAGES, readProjectFile } from '../project/fileIO';
 import type { Project, ProjectSummary } from '../project/project';
@@ -15,7 +25,9 @@ interface Props {
   onNew: () => void;
   /** Resolves to false when the build could not be opened. */
   onOpenBuild: (id: string) => Promise<boolean>;
-  onOpenProject: (p: Project) => void;
+  /** Resolves to false when the lesson could not be opened. */
+  onOpenLesson: (id: string) => Promise<boolean>;
+  onOpenProject: (p: Project, notice?: string) => void;
 }
 
 const TILE_COLORS = ['#3cc48d', '#ff7b54', '#7fa6f0', '#ffc94d', '#9b72ec'];
@@ -27,10 +39,19 @@ function tileIndex(id: string): number {
   return h % TILE_COLORS.length;
 }
 
-export function Home({ mode, onMode, onSettings, onNew, onOpenBuild, onOpenProject }: Props) {
+export function Home({
+  mode,
+  onMode,
+  onSettings,
+  onNew,
+  onOpenBuild,
+  onOpenLesson,
+  onOpenProject,
+}: Props) {
   const [builds, setBuilds] = useState<ProjectSummary[] | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const progress = readProgress();
 
   useEffect(() => {
     let alive = true;
@@ -48,7 +69,7 @@ export function Home({ mode, onMode, onSettings, onNew, onOpenBuild, onOpenProje
     input.value = ''; // choosing the same file again still works
     if (!file) return;
     const r = await readProjectFile(file);
-    if (r.ok) onOpenProject(r.project);
+    if (r.ok) onOpenProject(r.project, r.notice);
     else setNotice(FILE_MESSAGES[r.reason]);
   };
 
@@ -74,7 +95,7 @@ export function Home({ mode, onMode, onSettings, onNew, onOpenBuild, onOpenProje
           </span>
           <span class="card-text">
             <strong>Build!</strong>
-            <span>Start with an empty floor</span>
+            <span>Free building: an empty floor</span>
           </span>
         </button>
         <button type="button" class="open-card" onClick={() => fileInput.current?.click()}>
@@ -110,8 +131,44 @@ export function Home({ mode, onMode, onSettings, onNew, onOpenBuild, onOpenProje
       )}
 
       <h2 class="section-title">Lessons</h2>
-      <section class="lessons-soon" data-testid="lessons-soon">
-        <p>Lessons are coming soon!</p>
+      <section class="lessons" data-testid="lessons">
+        {LESSON_LIST.map((l, i) => {
+          const p = progress[l.id];
+          const total = l.stepCount;
+          const state = p?.done ? 'done' : p && p.step > 0 ? 'going' : 'new';
+          return (
+            <button
+              type="button"
+              class={`lesson-card${state === 'going' ? ' going' : ''}`}
+              key={l.id}
+              data-testid={`lesson-${l.id}`}
+              data-state={state}
+              aria-label={`${l.title}${p?.done ? ', done' : p && p.step > 0 ? `, step ${p.step + 1} of ${total}` : ''}`}
+              onClick={() =>
+                void onOpenLesson(l.id).then((ok) => {
+                  if (!ok) setNotice("That lesson couldn't be opened.");
+                })
+              }
+            >
+              <span class="lesson-pic" style={{ background: l.tint }}>
+                <LessonPicture kind={l.picture} />
+                {p?.done && (
+                  <span class="lesson-done" data-testid="lesson-done-badge">
+                    <CheckIcon size={22} />
+                  </span>
+                )}
+              </span>
+              <strong>
+                {i + 1} · {l.title}
+              </strong>
+              {state === 'going' && (
+                <span class="lesson-bar" data-testid="lesson-bar" aria-hidden="true">
+                  <i style={{ width: `${Math.round(((p?.step ?? 0) / total) * 100)}%` }} />
+                </span>
+              )}
+            </button>
+          );
+        })}
       </section>
 
       <h2 class="section-title">My builds</h2>

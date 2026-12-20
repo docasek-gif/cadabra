@@ -64,3 +64,19 @@ export const test = base.extend({
 });
 
 export { expect };
+
+/**
+ * Switch Draw on the way a grown-up would (Settings > Grown-up > Draw), by writing the same
+ * setting the switch writes. Call before the first page.goto. Other settings are kept.
+ */
+export async function unlockDraw(page: import('@playwright/test').Page) {
+  await page.addInitScript(() => {
+    try {
+      const key = 'cadabra.settings.v1';
+      const cur = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, unknown>;
+      localStorage.setItem(key, JSON.stringify({ ...cur, drawUnlocked: true }));
+    } catch {
+      // no storage: nothing to do
+    }
+  });
+}

@@ -5,13 +5,23 @@ describe('settings', () => {
   beforeEach(() => localStorage.clear());
 
   it('defaults to kid mode and inches', () => {
-    expect(loadSettings()).toEqual({ mode: 'kid', unit: 'in', printer: 'bambu-p1s' });
+    expect(loadSettings()).toEqual({
+      mode: 'kid',
+      unit: 'in',
+      printer: 'bambu-p1s',
+      drawUnlocked: false,
+    });
     expect(DEFAULTS.unit).toBe('in');
   });
 
   it('remembers what was saved', () => {
-    saveSettings({ mode: 'teen', unit: 'mm', printer: 'bambu-a1-mini' });
-    expect(loadSettings()).toEqual({ mode: 'teen', unit: 'mm', printer: 'bambu-a1-mini' });
+    saveSettings({ mode: 'teen', unit: 'mm', printer: 'bambu-a1-mini', drawUnlocked: true });
+    expect(loadSettings()).toEqual({
+      mode: 'teen',
+      unit: 'mm',
+      printer: 'bambu-a1-mini',
+      drawUnlocked: true,
+    });
   });
 
   it('falls back to defaults on junk data', () => {

@@ -1,6 +1,6 @@
 // Milestone 6: 3D letters and "Draw and pull up".
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, test, unlockDraw } from './fixtures';
 import type { Feature, OutlineFeature, TextFeature } from '../../src/model/featureTree';
 import { bounds, edgeCheck, parseStl } from '../helpers/printFiles';
 
@@ -21,6 +21,7 @@ const volume = (page: Page) =>
   });
 
 async function newBuild(page: Page) {
+  await unlockDraw(page);
   await page.goto('./');
   await page.getByTestId('build-new').click();
   await expect(page.getByTestId('workspace')).toBeVisible();

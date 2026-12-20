@@ -63,6 +63,11 @@ interface Props {
   /** The shape made by this drawing, when it was already closed (restored after a reload). */
   initialCreatedId: string | null;
   canUndo: boolean;
+  /** The lesson's step card (small), when a lesson is open. */
+  stepCard?: preact.ComponentChildren;
+  /** In a lesson, "Start this step over" goes back to how the step began. */
+  onStepOver?: () => void;
+  canStepOver?: boolean;
   change: (tree: FeatureTree, mergeKey?: string) => void;
   undo: () => void;
   onRetry: () => void;
@@ -88,6 +93,9 @@ export function DrawMode({
   engine,
   initialCreatedId,
   canUndo,
+  stepCard,
+  onStepOver,
+  canStepOver,
   change,
   undo,
   onRetry,
@@ -331,6 +339,7 @@ export function DrawMode({
           <BackIcon />
         </button>
         <h1 class="draw-title">{buildName}</h1>
+        {stepCard && <div class="draw-step">{stepCard}</div>}
         <div class="ws-actions">
           <button
             type="button"
@@ -346,8 +355,8 @@ export function DrawMode({
             type="button"
             class="top-btn"
             data-testid="draw-start-over"
-            disabled={!draft && !createdId}
-            onClick={doStartOver}
+            disabled={onStepOver ? !canStepOver : !draft && !createdId}
+            onClick={onStepOver ? () => onStepOver() : doStartOver}
           >
             <span>Start this step over</span>
           </button>
