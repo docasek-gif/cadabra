@@ -116,12 +116,12 @@ export function Handles({ only, viewer, feature, tree, unit, change }: Props) {
 
   useEffect(() => viewer?.draw(), [viewer, feature]);
 
-  if (!feature) return null;
-
   // A drag listens on the whole window: WebKit drops the pointer capture when the captured
   // element moves, and these handles move with the shape while they are dragged.
   const stopDrag = useRef<(() => void) | null>(null);
   useEffect(() => () => stopDrag.current?.(), []);
+
+  if (!feature) return null;
 
   const onDown = (which: HandleName) => (e: PointerEvent) => {
     if (!viewer || (e.pointerType === 'mouse' && e.button !== 0)) return;
