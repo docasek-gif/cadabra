@@ -37,7 +37,8 @@ export const FILE_MESSAGES: Record<FileFailure, string> = {
   unreadable: "This file couldn't be read. Try again.",
 };
 
-export type FileResult = { ok: true; project: Project } | { ok: false; reason: FileFailure };
+export type FileResult =
+  { ok: true; project: Project; notice?: string } | { ok: false; reason: FileFailure };
 
 /** Read a chosen file. Never throws: a bad file gives a reason with a child-safe message. */
 export async function readProjectFile(file: Blob & { name?: string }): Promise<FileResult> {

@@ -4,16 +4,27 @@ import { downloadLog } from '../log/exportLog';
 import type { Unit } from '../state/settings';
 import { PRINTER_PRESETS } from '../print/presets';
 import { CloseIcon, DownloadIcon } from './Icons';
+import { TeacherMaker } from './TeacherMaker';
 
 interface Props {
   unit: Unit;
   onUnit: (u: Unit) => void;
   printer: string;
   onPrinter: (id: string) => void;
+  drawUnlocked: boolean;
+  onDrawUnlocked: (on: boolean) => void;
   onClose: () => void;
 }
 
-export function SettingsPanel({ unit, onUnit, printer, onPrinter, onClose }: Props) {
+export function SettingsPanel({
+  unit,
+  onUnit,
+  printer,
+  onPrinter,
+  drawUnlocked,
+  onDrawUnlocked,
+  onClose,
+}: Props) {
   return (
     <div class="overlay" role="dialog" aria-modal="true" aria-label="Settings">
       <div class="panel">
@@ -48,6 +59,20 @@ export function SettingsPanel({ unit, onUnit, printer, onPrinter, onClose }: Pro
         </div>
 
         <h3>Grown-up</h3>
+        <div class="switch-row">
+          <p class="hint">Draw unlocks after the Pencil cup lesson. Switch it on now:</p>
+          <button
+            type="button"
+            class="big-btn"
+            aria-pressed={drawUnlocked}
+            data-testid="draw-switch"
+            onClick={() => onDrawUnlocked(!drawUnlocked)}
+          >
+            {drawUnlocked ? 'Draw: on' : 'Draw: off'}
+          </button>
+        </div>
+        <p class="hint">Teachers can make a starter file with steps for the class.</p>
+        <TeacherMaker />
         <p class="hint">If something broke, save the log and send it to the app maker.</p>
         <button
           type="button"

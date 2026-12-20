@@ -9,6 +9,8 @@ import { emptyTree, newId, type FeatureTree } from '../model/featureTree';
 import { repairTree } from '../model/repair';
 import { validateTree } from '../model/validate';
 import { MAX_UNDO } from './history';
+import { readGuide, readTeacher, teacherGuide, teacherOf } from '../lessons/guide';
+import type { Guide } from '../lessons/types';
 
 export const PROJECT_FORMAT = 1;
 export const DEFAULT_NAME = 'My build';
@@ -28,6 +30,8 @@ export interface Project {
   past: FeatureTree[];
   /** Redo steps, next first. */
   future: FeatureTree[];
+  /** Where the build is in a lesson or a teacher's instructions. Missing = free building. */
+  guide?: Guide;
 }
 
 /** The short version shown in a list of builds. */
@@ -43,7 +47,7 @@ export function summarize(p: Project): ProjectSummary {
 }
 
 export function newProject(
-  opts: { name?: string; tree?: FeatureTree; now?: number } = {},
+  opts: { name?: string; tree?: FeatureTree; now?: number; guide?: Guide } = {},
 ): Project {
   const now = opts.now ?? Date.now();
   return {
@@ -56,6 +60,7 @@ export function newProject(
     tree: opts.tree ? structuredClone(opts.tree) : emptyTree(),
     past: [],
     future: [],
+    ...(opts.guide ? { guide: opts.guide } : {}),
   };
 }
 
@@ -70,7 +75,17 @@ export function cleanName(name: unknown): string {
 
 export type ReadFailure = 'not-a-project' | 'too-new' | 'damaged';
 
-export type ReadResult = { ok: true; project: Project } | { ok: false; reason: ReadFailure };
+/**
+ * `notice` is a friendly sentence for the child when something in the file had to be left out
+ * (for example a teacher's instructions that were damaged). The build itself still opens.
+ */
+export type ReadResult =
+  { ok: true; project: Project; notice?: string } | { ok: false; reason: ReadFailure };
+
+export const INSTRUCTIONS_DAMAGED =
+  "The steps in this file couldn't be read, so you get the build without them.";
+export const INSTRUCTIONS_PARTLY =
+  "Some of the steps in this file couldn't be read, so they were left out.";
 
 /** Child-safe messages for each way a project can fail to open. */
 export const READ_MESSAGES: Record<ReadFailure, string> = {
@@ -136,6 +151,7 @@ export function readProject(
   const updatedAt = isTime(raw.updatedAt) ? raw.updatedAt : createdAt;
   const rev =
     typeof raw.rev === 'number' && Number.isSafeInteger(raw.rev) && raw.rev >= 0 ? raw.rev : 0;
+  const guide = readGuide(raw.guide, usableTree);
 
   return {
     ok: true,
@@ -149,6 +165,7 @@ export function readProject(
       tree,
       past,
       future,
+      ...(guide ? { guide } : {}),
     },
   };
 }
@@ -172,6 +189,8 @@ export function projectToFile(p: Project): string {
     tree: p.tree,
     past: p.past,
     future: p.future,
+    // Older versions of the app don't know this field and simply ignore it.
+    ...(teacherOf(p.guide) ? { teacher: teacherOf(p.guide) } : {}),
   };
   return JSON.stringify(file, null, 1);
 }
@@ -184,7 +203,17 @@ export function projectFromFile(text: string, now?: number): ReadResult {
     return { ok: false, reason: 'not-a-project' };
   }
   if (!isRecord(raw) || raw.app !== 'Cadabra') return { ok: false, reason: 'not-a-project' };
-  return readProject(raw, { keepId: false, now });
+  // A file never brings its own progress: only teacher instructions, handled below.
+  const r = readProject({ ...raw, guide: undefined }, { keepId: false, now });
+  if (!r.ok || raw.teacher === undefined) return r;
+  // Teacher instructions: a file always starts at the first step, whatever it carried.
+  const t = readTeacher(raw.teacher);
+  if (!t.ok) return { ...r, notice: INSTRUCTIONS_DAMAGED };
+  return {
+    ok: true,
+    project: { ...r.project, guide: teacherGuide(t.teacher, r.project.tree) },
+    ...(t.dropped > 0 ? { notice: INSTRUCTIONS_PARTLY } : {}),
+  };
 }
 
 /** A safe file name: letters, numbers, spaces and dashes. */

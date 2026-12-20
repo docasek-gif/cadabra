@@ -5,7 +5,14 @@ import { SettingsPanel } from './components/SettingsPanel';
 import { Home } from './home/Home';
 import { track } from './log/breadcrumbs';
 import type { ProjectEditor } from './project/editor';
-import { openBuild, reopenLastBuild, startImportedBuild, startNewBuild } from './project/launch';
+import { scanForDrawnShapes } from './lessons/drawScan';
+import {
+  openBuild,
+  reopenLastBuild,
+  startImportedBuild,
+  startLesson,
+  startNewBuild,
+} from './project/launch';
 import {
   loadSettings,
   saveSettings,
@@ -24,6 +31,8 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   // undefined = still checking where the child left off; null = home screen.
   const [editor, setEditor] = useState<ProjectEditor | null | undefined>(undefined);
+  // Something a file left out (damaged instructions); shown once in the build it opened.
+  const [openNotice, setOpenNotice] = useState<string | null>(null);
 
   useEffect(() => {
     document.documentElement.dataset.mode = settings.mode;
@@ -42,6 +51,11 @@ export function App() {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // Once: has this child drawn shapes before? (Then Draw stays open for them.)
+  useEffect(() => {
+    void scanForDrawnShapes();
   }, []);
 
   // Save to the device right away, inside the tap itself. Waiting for the screen to
@@ -64,8 +78,14 @@ export function App() {
     update({ ...settings, printer });
   };
 
-  const show = (e: ProjectEditor | null) => {
+  const setDrawUnlocked = (drawUnlocked: boolean) => {
+    track(`draw unlocked by grown-up: ${drawUnlocked}`);
+    update({ ...settings, drawUnlocked });
+  };
+
+  const show = (e: ProjectEditor | null, notice: string | null = null) => {
     if (e) void loadWorkspace();
+    setOpenNotice(notice);
     setEditor(e);
   };
 
@@ -91,7 +111,9 @@ export function App() {
           editor={editor}
           unit={settings.unit}
           printerId={settings.printer}
-          onHome={() => setEditor(null)}
+          drawUnlocked={settings.drawUnlocked}
+          notice={openNotice}
+          onHome={() => show(null)}
         />
       </Suspense>
     );
@@ -112,7 +134,12 @@ export function App() {
           if (e) show(e);
           return e !== null;
         }}
-        onOpenProject={(p) => show(startImportedBuild(p))}
+        onOpenLesson={async (id) => {
+          const e = await startLesson(id);
+          if (e) show(e);
+          return e !== null;
+        }}
+        onOpenProject={(p, notice) => show(startImportedBuild(p), notice ?? null)}
       />
       {showSettings && (
         <SettingsPanel
@@ -120,6 +147,8 @@ export function App() {
           onUnit={setUnit}
           printer={settings.printer}
           onPrinter={setPrinter}
+          drawUnlocked={settings.drawUnlocked}
+          onDrawUnlocked={setDrawUnlocked}
           onClose={() => {
             track('close settings');
             setShowSettings(false);
