@@ -852,6 +852,13 @@ export default function TeenWorkspace({
         <aside class="side-panel" data-testid="check-panel">
           <h2>Check</h2>
           {check.status === 'checking' && <p class="muted">Checking…</p>}
+          {check.status === 'checking' && hasContent(tree) && (
+            // Polish 1c: holds the place of the "Size …" line that comes with the result, so
+            // the Turn part buttons below don't jump down while they are being tapped.
+            <p class="muted" aria-hidden="true">
+              Size …
+            </p>
+          )}
           {check.status === 'failed' && (
             <p>The check couldn't run. Try again after the next change.</p>
           )}
