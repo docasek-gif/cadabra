@@ -25,6 +25,14 @@ import {
 // The workspace holds the 3D view and the CAD engine, so it loads only when a build opens.
 const loadWorkspace = () => import('./workspace/Workspace');
 const Workspace = lazy(loadWorkspace);
+// Cadabra Teen's workspace is its own chunk, loaded only in teen mode.
+const loadTeen = () => import('./teen/TeenWorkspace');
+const TeenWorkspace = lazy(loadTeen);
+
+/** Teen mode opens builds in the teen workspace, except lesson builds (they are kid lessons). */
+function inTeen(mode: Mode, e: ProjectEditor): boolean {
+  return mode === 'teen' && !e.project.guide;
+}
 
 export function App() {
   const [settings, setSettings] = useState(loadSettings);
@@ -44,7 +52,7 @@ export function App() {
     let cancelled = false;
     void (async () => {
       const e = await reopenLastBuild();
-      if (e) void loadWorkspace(); // start fetching the workspace right away
+      if (e) void (inTeen(loadSettings().mode, e) ? loadTeen() : loadWorkspace()); // start fetching right away
       if (cancelled) void e?.close();
       else setEditor(e);
     })();
@@ -84,7 +92,7 @@ export function App() {
   };
 
   const show = (e: ProjectEditor | null, notice: string | null = null) => {
-    if (e) void loadWorkspace();
+    if (e) void (inTeen(settings.mode, e) ? loadTeen() : loadWorkspace());
     setOpenNotice(notice);
     setEditor(e);
   };
@@ -106,15 +114,28 @@ export function App() {
           </main>
         }
       >
-        <Workspace
-          key={editor.project.id}
-          editor={editor}
-          unit={settings.unit}
-          printerId={settings.printer}
-          drawUnlocked={settings.drawUnlocked}
-          notice={openNotice}
-          onHome={() => show(null)}
-        />
+        {inTeen(settings.mode, editor) ? (
+          <TeenWorkspace
+            key={`teen-${editor.project.id}`}
+            editor={editor}
+            unit={settings.unit}
+            printerId={settings.printer}
+            notice={openNotice}
+            onHome={() => show(null)}
+            onMode={setMode}
+            onUnit={setUnit}
+          />
+        ) : (
+          <Workspace
+            key={editor.project.id}
+            editor={editor}
+            unit={settings.unit}
+            printerId={settings.printer}
+            drawUnlocked={settings.drawUnlocked}
+            notice={openNotice}
+            onHome={() => show(null)}
+          />
+        )}
       </Suspense>
     );
   }

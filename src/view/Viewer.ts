@@ -46,6 +46,17 @@ const GRID_MINOR = '#d5e3f5';
 const SELECT_COLOR = '#1f5fcc';
 const HOLE_COLOR = '#1f5fcc';
 
+/** Teen mode: calmer colors, closer to real CAD. */
+export type ViewerTheme = 'kid' | 'teen';
+const TEEN = {
+  background: '#f4f6f9',
+  ground: '#dfe5ee',
+  gridMajor: '#c3ccd9',
+  gridMinor: '#e1e6ee',
+  model: '#c4cedd',
+  edge: '#2c3a52',
+};
+
 export interface PickHit {
   id: string;
   point: Vec3;
@@ -92,17 +103,24 @@ export class Viewer {
   private frame = 0;
   private enableAgain: () => void = () => undefined;
 
-  constructor(container: HTMLElement, unit: Unit) {
+  private readonly theme: ViewerTheme;
+
+  constructor(container: HTMLElement, unit: Unit, theme: ViewerTheme = 'kid') {
     this.unit = unit;
+    this.theme = theme;
+    if (theme === 'teen') {
+      this.edgeMaterial.color.set(TEEN.edge);
+      this.edgeMaterial.opacity = 0.7;
+    }
     // Throws if the device has no WebGL; the caller shows a friendly message.
     this.renderer = new WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.setClearColor(BACKGROUND);
+    this.renderer.setClearColor(this.bg());
     this.canvas = this.renderer.domElement;
     this.canvas.classList.add('viewer-canvas');
     container.appendChild(this.canvas);
 
-    this.scene.background = new Color(BACKGROUND);
+    this.scene.background = new Color(this.bg());
     this.camera.up.set(0, 0, 1);
     this.scene.add(new HemisphereLight('#ffffff', '#b9c9de', 1.4));
     this.scene.add(this.light);
@@ -136,6 +154,72 @@ export class Viewer {
     this.rebuildFloor();
   }
 
+  private bg(): string {
+    return this.theme === 'teen' ? TEEN.background : BACKGROUND;
+  }
+
+  private plainColors(n: number): Float32Array {
+    const c = new Color(TEEN.model);
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i += 3) {
+      out[i] = c.r;
+      out[i + 1] = c.g;
+      out[i + 2] = c.b;
+    }
+    return out;
+  }
+
+  /**
+   * Look at the model from a direction (Top, Front, Right, 3D, or straight at a sketch plane).
+   * `dir` points from the model toward the camera; `up` is up on screen.
+   */
+  lookFrom(dir: Vec3, up: Vec3, focus?: Vec3) {
+    const b = this.allBounds();
+    const center = focus
+      ? new Vector3(focus.x, focus.y, focus.z)
+      : b
+        ? new Vector3(
+            (b.min[0] + b.max[0]) / 2,
+            (b.min[1] + b.max[1]) / 2,
+            (b.min[2] + b.max[2]) / 2,
+          )
+        : new Vector3(0, 0, 0);
+    const radius = b
+      ? Math.max(
+          20,
+          new Vector3(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]).length() / 2,
+        )
+      : 60;
+    const fov = (this.camera.fov * Math.PI) / 180;
+    const distance = (radius / Math.sin(fov / 2)) * 1.25;
+    const d = new Vector3(dir.x, dir.y, dir.z).normalize();
+    // OrbitControls keeps Z up; looking exactly along Z needs a tiny tilt toward "up".
+    const u = new Vector3(up.x, up.y, up.z).normalize();
+    if (Math.abs(d.z) > 0.999) d.addScaledVector(u, -0.002 * Math.sign(d.z)).normalize();
+    this.camera.position.copy(center).addScaledVector(d, distance);
+    this.camera.near = Math.max(0.5, distance / 100);
+    this.camera.far = distance * 20;
+    this.camera.updateProjectionMatrix();
+    this.controls.target.copy(center);
+    this.controls.update();
+    this.requestRender();
+  }
+
+  /** The model's triangle under a screen point: where it was hit and which triangle. */
+  pickModel(clientX: number, clientY: number): { point: Vec3; triangle: number } | null {
+    if (!this.modelMesh) return null;
+    this.rayFromClient(clientX, clientY);
+    this.scene.updateMatrixWorld();
+    const hit = this.raycaster.intersectObject(this.modelMesh, false)[0];
+    if (!hit || hit.faceIndex === undefined || hit.faceIndex === null) return null;
+    return { point: { ...hit.point }, triangle: hit.faceIndex };
+  }
+
+  /** The current mesh (teen mode finds flat faces in it). */
+  get currentModel(): BuiltModel | null {
+    return this.model;
+  }
+
   setUnit(unit: Unit) {
     if (unit === this.unit) return;
     this.unit = unit;
@@ -156,15 +240,17 @@ export class Viewer {
       g.setAttribute(
         'color',
         new BufferAttribute(
-          vertexColors(
-            model.mesh.vertices,
-            colorTree,
-            (hex) => {
-              const c = new Color(hex);
-              return [c.r, c.g, c.b];
-            },
-            model.mesh.normals,
-          ),
+          this.theme === 'teen'
+            ? this.plainColors(model.mesh.vertices.length)
+            : vertexColors(
+                model.mesh.vertices,
+                colorTree,
+                (hex) => {
+                  const c = new Color(hex);
+                  return [c.r, c.g, c.b];
+                },
+                model.mesh.normals,
+              ),
           3,
         ),
       );
@@ -280,6 +366,8 @@ export class Viewer {
 
   /** Where a model point is on screen, in CSS pixels from the view's top-left corner. */
   project(p: Vec3): { x: number; y: number; behind: boolean } {
+    // The camera may have moved since the last frame was drawn: use where it is now.
+    this.camera.updateMatrixWorld();
     const v = new Vector3(p.x, p.y, p.z).project(this.camera);
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
@@ -293,6 +381,7 @@ export class Viewer {
       ((clientX - r.left) / r.width) * 2 - 1,
       -((clientY - r.top) / r.height) * 2 + 1,
     );
+    this.camera.updateMatrixWorld();
     this.raycaster.setFromCamera(ndc, this.camera);
     const { origin, direction } = this.raycaster.ray;
     return {
@@ -409,7 +498,7 @@ export class Viewer {
     hidden.forEach((o) => (o.visible = true));
     this.requestRender();
 
-    const bg = new Color(BACKGROUND);
+    const bg = new Color(this.bg());
     const [br, bgG, bb] = [bg.r * 255, bg.g * 255, bg.b * 255];
     let count = 0;
     for (let i = 0; i < px.length; i += 4) {
@@ -468,7 +557,7 @@ export class Viewer {
     hidden.forEach((o) => (o.visible = true));
     this.requestRender();
 
-    const bg = new Color(BACKGROUND);
+    const bg = new Color(this.bg());
     const [br, bgG, bb] = [bg.r * 255, bg.g * 255, bg.b * 255];
     let count = 0;
     for (let i = 0; i < px.length; i += 4) {
@@ -569,7 +658,13 @@ export class Viewer {
     // At least 10 cells each way, and always well past the model's edges.
     const cellsEachWay = Math.max(5, Math.ceil((extent * 1.5) / cell));
     const size = cellsEachWay * 2 * cell;
-    const grid = new GridHelper(size, cellsEachWay * 2, GRID_MAJOR, GRID_MINOR);
+    const teen = this.theme === 'teen';
+    const grid = new GridHelper(
+      size,
+      cellsEachWay * 2,
+      teen ? TEEN.gridMajor : GRID_MAJOR,
+      teen ? TEEN.gridMinor : GRID_MINOR,
+    );
     grid.rotation.x = Math.PI / 2; // GridHelper lies flat in Three's Y-up world
     this.grid = grid;
     this.scene.add(grid);
@@ -581,7 +676,7 @@ export class Viewer {
       const ground = new Mesh(
         new CircleGeometry(footprint, 64),
         new MeshBasicMaterial({
-          color: GROUND_COLOR,
+          color: teen ? TEEN.ground : GROUND_COLOR,
           transparent: true,
           opacity: 0.85,
           depthWrite: false,

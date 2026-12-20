@@ -1,0 +1,1253 @@
+// Cadabra Teen's workspace: sketches with typed sizes, and ordered features (extrude, cut,
+// revolve) in an editable feature tree with a rollback bar. Like the kid workspace, every
+// change goes through the ProjectEditor (undo, autosave, crash recovery), and the engine
+// keeps showing the last model that built.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { EngineClient, type EngineSnapshot } from '../engine/client';
+import { track } from '../log/breadcrumbs';
+import { newId, type FeatureTree } from '../model/featureTree';
+import { flatFaceAt } from '../model/meshFaces';
+import { deleteEntities, removeDim, setDim, type NewDim } from '../model/sketchEdit';
+import { BASE_PLANES, faceSide, planeOnFace, planeY } from '../model/sketchGeom';
+import { sketchStatus } from '../model/sketchSolve';
+import { newSketch } from '../model/sketchEdit';
+import {
+  defaultSketchFor,
+  deleteItems,
+  dependentsOf,
+  findItem,
+  findSketch,
+  hasContent,
+  insertItem,
+  nextName,
+  renameItem,
+  replaceItem,
+  rollbackOf,
+  rolledBackTo,
+  setRollback,
+  setSuppressed,
+  teenItems,
+} from '../model/teenTree';
+import {
+  AXIS_Y,
+  type BasePlane,
+  type PlaneRef,
+  type SketchItem,
+  type SketchPlane,
+  type TeenFeature,
+  type TeenItem,
+} from '../model/teenTypes';
+import type { EditorSnapshot, ProjectEditor } from '../project/editor';
+import { closeBuild } from '../project/launch';
+import { noteSettled } from '../project/session';
+import { presetById } from '../print/presets';
+import { checkPrintable, EMPTY_ANALYSIS } from '../print/rules';
+import type { Mode, Unit } from '../state/settings';
+import { formatLength } from '../model/units';
+import { ModelView } from '../view/ModelView';
+import type { Viewer } from '../view/Viewer';
+import { CubeLogo, RedoIcon, UndoIcon, PlusIcon, MinusIcon } from '../components/Icons';
+import { PrintSheet, type PrintCheck } from '../workspace/PrintSheet';
+import { readTeenEdit, writeTeenEdit } from './editFlag';
+import { FeaturePanel, KIND_HINT, KIND_TITLE } from './FeaturePanel';
+import { SketchInteraction, type DimAsk, type Pick, type Tool } from './SketchInteraction';
+import { PlanesOverlay, SketchOverlay } from './SketchOverlay';
+import { SketchPanel } from './SketchPanel';
+import {
+  ArcIcon,
+  CircleIcon,
+  CutIcon,
+  DimIcon,
+  ExportIcon,
+  ExtrudeIcon,
+  FitIcon,
+  KeysIcon,
+  LineIcon,
+  RectIcon,
+  RevolveIcon,
+  SelectIcon,
+  SketchIcon,
+  TrimIcon,
+} from './TeenIcons';
+import { TreePanel } from './TreePanel';
+import './teen.css';
+
+declare global {
+  interface Window {
+    /** Test hook for Playwright. */
+    __cadabraTeen?: {
+      snapshot: () => EngineSnapshot;
+      tree: () => FeatureTree;
+      mode: () => string;
+      /** Page position of a point (mm) on the open sketch's plane. */
+      sketchPoint: (x: number, y: number) => { x: number; y: number } | null;
+      /** Page position of a point in the model (mm). */
+      screenPoint: (x: number, y: number, z: number) => { x: number; y: number } | null;
+      countModelPixels: () => number;
+      /** Does a ray through this page point hit the model? */
+      hitsModel: (x: number, y: number) => boolean;
+    };
+  }
+}
+
+interface Props {
+  editor: ProjectEditor;
+  unit: Unit;
+  printerId: string;
+  notice?: string | null;
+  onHome: () => void;
+  onMode: (m: Mode) => void;
+  onUnit: (u: Unit) => void;
+}
+
+type WsMode =
+  | { kind: 'part' }
+  | { kind: 'pick' }
+  | { kind: 'sketch'; id: string }
+  | { kind: 'feature'; draft: TeenFeature; isNew: boolean }
+  | { kind: 'next'; sketchId: string }
+  | { kind: 'item'; id: string }
+  | { kind: 'confirm'; id: string; dependents: string[] }
+  | { kind: 'check' };
+
+const PLANE_WORDS: Record<BasePlane, string> = {
+  top: 'the Top plane',
+  front: 'the Front plane',
+  right: 'the Right plane',
+};
+
+function whereText(sk: SketchItem): string {
+  return 'base' in sk.on ? `on ${PLANE_WORDS[sk.on.base]}` : `on a ${sk.on.face} face`;
+}
+
+const SKETCH_TOOLS: {
+  tool: Tool;
+  label: string;
+  hint?: string;
+  key: string;
+  icon: preact.JSX.Element;
+}[] = [
+  { tool: 'select', label: 'Select', key: 'V', icon: <SelectIcon /> },
+  { tool: 'line', label: 'Line', key: 'L', icon: <LineIcon /> },
+  { tool: 'rect', label: 'Rectangle', key: 'R', icon: <RectIcon /> },
+  { tool: 'circle', label: 'Circle', key: 'C', icon: <CircleIcon /> },
+  { tool: 'arc', label: 'Arc', key: 'A', icon: <ArcIcon /> },
+];
+
+const SHORTCUTS: [string, string][] = [
+  ['S', 'New sketch'],
+  ['E / X / R', 'Extrude / Cut / Revolve'],
+  ['V or Esc', 'Select (in a sketch)'],
+  ['L / R / C / A', 'Line / Rectangle / Circle / Arc'],
+  ['D', 'Dimension: set a size'],
+  ['T', 'Trim: cut off extra'],
+  ['Enter', 'Finish sketch'],
+  ['Delete', 'Delete what is picked'],
+  ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'],
+  ['F', 'Fit the part in view'],
+  ['1 / 2 / 3 / 0', 'Top / Front / Right / 3D view'],
+  ['?', 'This list'],
+];
+
+export default function TeenWorkspace({
+  editor,
+  unit,
+  printerId,
+  notice,
+  onHome,
+  onMode,
+  onUnit,
+}: Props) {
+  const client = useMemo(() => new EngineClient(), []);
+  const [engine, setEngine] = useState(client.snapshot);
+  const [ed, setEd] = useState<EditorSnapshot>(editor.snapshot);
+  const [viewer, setViewer] = useState<Viewer | null>(null);
+  const [mode, setWsMode] = useState<WsMode>(() => {
+    const id = readTeenEdit(editor.project.id);
+    return id && findSketch(editor.tree, id) ? { kind: 'sketch', id } : { kind: 'part' };
+  });
+  const [tool, setTool] = useState<Tool>('line');
+  const [selection, setSelection] = useState<Pick>(null);
+  const [ask, setAsk] = useState<DimAsk | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [, setTick] = useState(0);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [noteShown, setNoteShown] = useState(notice ?? null);
+  const [check, setCheck] = useState<PrintCheck>({ status: 'checking' });
+  const interaction = useRef<SketchInteraction | null>(null);
+  const [sketchIt, setSketchIt] = useState<SketchInteraction | null>(null);
+  const settled = useRef(false);
+  const printer = presetById(printerId);
+
+  const tree = ed.project.tree;
+  const items = teenItems(tree);
+
+  // What is shown: a feature being made or changed is previewed; a sketch being edited
+  // shows the part as it was just before that sketch.
+  const work = useMemo(() => {
+    if (mode.kind !== 'feature') return tree;
+    return mode.isNew ? insertItem(tree, mode.draft) : replaceItem(tree, mode.draft);
+  }, [tree, mode]);
+  const shownTree = useMemo(() => {
+    if (mode.kind === 'sketch') {
+      const i = teenItems(work).findIndex((x) => x.id === mode.id);
+      return i >= 0 ? rolledBackTo(work, i) : work;
+    }
+    if (mode.kind === 'feature' && !mode.isNew) {
+      const i = teenItems(work).findIndex((x) => x.id === mode.draft.id);
+      if (i >= rollbackOf(work)) return rolledBackTo(work, i + 1);
+    }
+    return work;
+  }, [work, mode]);
+
+  const sketch = mode.kind === 'sketch' ? findSketch(tree, mode.id) : null;
+  const status = useMemo(() => (sketch ? sketchStatus(sketch) : null), [sketch]);
+
+  const live = useRef({ tree, mode, tool, unit, sketch });
+  live.current = { tree, mode, tool, unit, sketch };
+
+  const setMode = (m: WsMode) => {
+    setWsMode(m);
+    setNote(null);
+    if (m.kind !== 'sketch') {
+      setAsk(null);
+      setSelection(null);
+    }
+  };
+
+  useEffect(() => {
+    const off = client.subscribe(setEngine);
+    return () => {
+      off();
+      client.dispose();
+    };
+  }, [client]);
+
+  useEffect(() => {
+    settled.current = false;
+    setEd(editor.snapshot);
+    return editor.subscribe(setEd);
+  }, [editor]);
+
+  useEffect(() => client.build(shownTree), [shownTree, client]);
+
+  // Undo can take away the sketch being edited, or the item in the panel.
+  useEffect(() => {
+    if (mode.kind === 'sketch' && !findSketch(tree, mode.id)) setMode({ kind: 'part' });
+    if ((mode.kind === 'item' || mode.kind === 'confirm') && !findItem(tree, mode.id))
+      setMode({ kind: 'part' });
+    if (mode.kind === 'feature' && !mode.isNew && !findItem(tree, mode.draft.id))
+      setMode({ kind: 'part' });
+    if (mode.kind === 'next' && !findSketch(tree, mode.sketchId)) setMode({ kind: 'part' });
+  }, [tree, mode]);
+
+  // A reload while sketching comes back into the sketch.
+  useEffect(() => {
+    writeTeenEdit(
+      mode.kind === 'sketch' ? { projectId: editor.project.id, sketchId: mode.id } : null,
+    );
+  }, [mode, editor]);
+
+  const shown =
+    engine.status === 'error' ||
+    (engine.status === 'ready' && (engine.model !== null || engine.errors.length > 0)) ||
+    (engine.status === 'ready' && !hasContent(shownTree));
+  useEffect(() => {
+    if (shown && !settled.current) {
+      settled.current = true;
+      noteSettled();
+    }
+  }, [shown]);
+
+  // Print check, a moment after the last change.
+  useEffect(() => {
+    if (!hasContent(tree)) {
+      setCheck({ status: 'done', analysis: EMPTY_ANALYSIS, preview: null });
+      return;
+    }
+    setCheck({ status: 'checking' });
+    let stale = false;
+    const timer = setTimeout(() => {
+      client.check(tree, printer.volume).then(
+        (r) => {
+          if (stale) return;
+          setCheck(
+            r.ok
+              ? { status: 'done', analysis: r.analysis, preview: r.preview }
+              : { status: 'failed' },
+          );
+        },
+        () => !stale && setCheck({ status: 'failed' }),
+      );
+    }, 600);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
+  }, [tree, printer, client]);
+  const issues = check.status === 'done' ? checkPrintable(check.analysis, printer) : null;
+
+  // --- Sketch editing -----------------------------------------------------------------
+
+  const commitSketch = (sk: SketchItem, mergeKey?: string) => {
+    editor.change(replaceItem(editor.tree, sk), mergeKey);
+  };
+
+  // Layout effects: the tools must be ready the moment the screen shows the sketch (a plain
+  // effect waits for the next frame, and a quick click could land on the old tools).
+  useLayoutEffect(() => {
+    if (!viewer || mode.kind !== 'sketch') return;
+    const id = mode.id;
+    const it = new SketchInteraction({
+      viewer,
+      sketch: () => findSketch(editor.tree, id),
+      tool: () => live.current.tool,
+      unit: () => live.current.unit,
+      commit: (sk, key) => {
+        setNote(null);
+        commitSketch(sk, key);
+      },
+      select: (p) => {
+        setSelection(p);
+        setAsk(p && 'entity' in p ? { kind: 'entity', id: p.entity } : null);
+      },
+      askDim: (a) => {
+        track('dimension');
+        setAsk(a);
+        setSelection(a.kind === 'entity' ? { entity: a.id } : null);
+      },
+      note: (t) => setNote(t),
+      changed: () => setTick((n) => n + 1),
+    });
+    interaction.current = it;
+    setSketchIt(it);
+    return () => {
+      it.dispose();
+      interaction.current = null;
+      setSketchIt(null);
+    };
+  }, [viewer, mode.kind === 'sketch' ? mode.id : null, editor]);
+
+  // Look straight at the sketch when it opens.
+  const lookAtSketch = (sk: SketchItem) => {
+    if (!viewer) return;
+    const p = sk.plane;
+    const y = planeY(p);
+    viewer.lookFrom({ x: p.n[0], y: p.n[1], z: p.n[2] }, { x: y[0], y: y[1], z: y[2] });
+  };
+  const sketchIdOpen = mode.kind === 'sketch' ? mode.id : null;
+  useLayoutEffect(() => {
+    const sk = sketchIdOpen && findSketch(editor.tree, sketchIdOpen);
+    if (sk) lookAtSketch(sk);
+  }, [sketchIdOpen, viewer]);
+
+  const chooseTool = (t: Tool) => {
+    track(`tool ${t}`);
+    setTool(t);
+    interaction.current?.reset();
+    setNote(null);
+  };
+
+  const startSketchOn = (plane: SketchPlane, on: PlaneRef) => {
+    const id = newId();
+    const sk = newSketch(id, nextName(editor.tree, 'sketch'), plane, on);
+    track(`new sketch (${'base' in on ? on.base : on.face})`);
+    editor.change(insertItem(editor.tree, sk));
+    setTool('line');
+    setMode({ kind: 'sketch', id });
+  };
+
+  const openSketch = (id: string) => {
+    track('edit sketch');
+    setTool('select');
+    setMode({ kind: 'sketch', id });
+  };
+
+  const finishSketch = () => {
+    if (mode.kind !== 'sketch') return;
+    const sk = findSketch(editor.tree, mode.id);
+    track('finish sketch');
+    if (sk && sk.entities.length === 0) {
+      editor.change(deleteItems(editor.tree, [sk.id]));
+      setMode({ kind: 'part' });
+      return;
+    }
+    if (sk && dependentsOf(editor.tree, sk.id).length === 0)
+      setMode({ kind: 'next', sketchId: sk.id });
+    else setMode({ kind: 'part' });
+    viewer?.fitToModel();
+  };
+
+  const onSetDim = (target: NewDim, mm: number) => {
+    const sk = live.current.sketch;
+    if (!sk) return;
+    const r = setDim(sk, target, mm);
+    if (r.ok) {
+      track(`set size ${target.t}`);
+      setNote(null);
+      commitSketch(r.sketch);
+    } else setNote(r.why);
+  };
+
+  // --- Features ---------------------------------------------------------------------
+
+  const newFeature = (kind: TeenFeature['kind'], sketchId?: string) => {
+    const t = editor.tree;
+    const sk = sketchId ? findSketch(t, sketchId) : defaultSketchFor(t);
+    if (!sk) {
+      setMode({ kind: 'part' });
+      setNote('Draw a sketch first: press Sketch and pick a plane.');
+      return;
+    }
+    track(`new ${kind}`);
+    const base = { id: newId(), name: nextName(t, kind), sketch: sk.id };
+    const inch = unit === 'in';
+    const draft: TeenFeature =
+      kind === 'extrude'
+        ? { ...base, kind, depth: inch ? 12.7 : 10 }
+        : kind === 'cut'
+          ? { ...base, kind, depth: inch ? 6.35 : 5, through: true }
+          : { ...base, kind, axis: AXIS_Y, angle: 360 };
+    setMode({ kind: 'feature', draft, isNew: true });
+  };
+
+  const okFeature = () => {
+    if (mode.kind !== 'feature') return;
+    track(mode.isNew ? `add ${mode.draft.kind}` : `change ${mode.draft.kind}`);
+    editor.change(
+      mode.isNew ? insertItem(editor.tree, mode.draft) : replaceItem(editor.tree, mode.draft),
+    );
+    setMode({ kind: 'part' });
+  };
+
+  const pickItem = (item: TeenItem) => {
+    if (mode.kind === 'sketch' && item.id === mode.id) return;
+    if (item.kind === 'sketch') setMode({ kind: 'item', id: item.id });
+    else setMode({ kind: 'feature', draft: item, isNew: false });
+  };
+  const openItem = (item: TeenItem) => {
+    if (item.kind === 'sketch') openSketch(item.id);
+    else setMode({ kind: 'feature', draft: item, isNew: false });
+  };
+
+  const askDelete = (id: string) => {
+    const t = editor.tree;
+    const item = findItem(t, id);
+    if (!item) return;
+    const deps = item.kind === 'sketch' ? dependentsOf(t, id).map((f) => f.id) : [];
+    if (deps.length > 0) {
+      setMode({ kind: 'confirm', id, dependents: deps });
+      return;
+    }
+    track(`delete ${item.kind}`);
+    editor.change(deleteItems(t, [id]));
+    setMode({ kind: 'part' });
+  };
+
+  const goHome = () => {
+    writeTeenEdit(null);
+    void closeBuild(editor).finally(onHome);
+  };
+
+  const view = (k: 'top' | 'front' | 'right' | '3d') => {
+    if (!viewer) return;
+    track(`view ${k}`);
+    if (k === 'top') viewer.lookFrom({ x: 0, y: 0, z: 1 }, { x: 0, y: 1, z: 0 });
+    else if (k === 'front') viewer.lookFrom({ x: 0, y: -1, z: 0 }, { x: 0, y: 0, z: 1 });
+    else if (k === 'right') viewer.lookFrom({ x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+    else viewer.fitToModel();
+  };
+
+  // Picking a plane: a base plane from the panel, or a flat face of the part in the view.
+  useLayoutEffect(() => {
+    if (!viewer || mode.kind !== 'pick') return;
+    const hook = (e: PointerEvent) => {
+      if (e.button !== 0) return false;
+      const hit = viewer.pickModel(e.clientX, e.clientY);
+      const model = viewer.currentModel;
+      if (!hit || !model) return false;
+      const face = flatFaceAt(model.mesh, hit.triangle);
+      const plane = face && planeOnFace(face.point, face.normal);
+      if (!face || !plane) {
+        setNote("That face isn't flat. Pick a flat face or a plane.");
+        return true;
+      }
+      startSketchOn(plane, { face: faceSide(face.normal) });
+      return true;
+    };
+    viewer.pointerDownHook = hook;
+    return () => {
+      // Only take away our own hook (the sketch tools may have set theirs already).
+      if (viewer.pointerDownHook === hook) viewer.pointerDownHook = null;
+    };
+  }, [viewer, mode.kind]);
+
+  // --- Keyboard -----------------------------------------------------------------------
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target;
+      if (
+        t instanceof HTMLInputElement ||
+        t instanceof HTMLTextAreaElement ||
+        t instanceof HTMLSelectElement
+      )
+        return;
+      if (t instanceof HTMLElement && t.isContentEditable) return;
+      const m = live.current.mode;
+      const mod = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+      if (mod && k === 'z' && !e.shiftKey) editor.undo();
+      else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) editor.redo();
+      else if (mod || e.altKey) return;
+      else if (e.key === '?') setKeysOpen((o) => !o);
+      else if (m.kind === 'sketch') {
+        const map: Record<string, Tool> = {
+          v: 'select',
+          l: 'line',
+          r: 'rect',
+          c: 'circle',
+          a: 'arc',
+          d: 'dim',
+          t: 'trim',
+        };
+        if (map[k]) chooseTool(map[k]);
+        else if (e.key === 'Escape') {
+          if (
+            interaction.current &&
+            (interaction.current.preview.placed.length > 0 || interaction.current.pendingDimPoint)
+          )
+            interaction.current.reset();
+          else chooseTool('select');
+        } else if (e.key === 'Enter') finishSketch();
+        else if (
+          (e.key === 'Delete' || e.key === 'Backspace') &&
+          selection &&
+          'entity' in selection
+        ) {
+          const sk = live.current.sketch;
+          if (sk) commitSketch(deleteEntities(sk, [selection.entity]));
+          setSelection(null);
+          setAsk(null);
+        } else if (k === 'f') viewer?.fitToModel();
+        else return;
+      } else if (k === 's') setMode({ kind: 'pick' });
+      else if (k === 'e') newFeature('extrude');
+      else if (k === 'x') newFeature('cut');
+      else if (k === 'r') newFeature('revolve');
+      else if (k === 'f' || k === '0') view('3d');
+      else if (k === '1') view('top');
+      else if (k === '2') view('front');
+      else if (k === '3') view('right');
+      else if (e.key === 'Escape') setMode({ kind: 'part' });
+      else if (e.key === 'Delete' || e.key === 'Backspace') {
+        const id = m.kind === 'item' ? m.id : m.kind === 'feature' && !m.isNew ? m.draft.id : null;
+        if (id) askDelete(id);
+        else return;
+      } else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // --- Test hook ----------------------------------------------------------------------
+
+  useEffect(() => {
+    window.__cadabraTeen = {
+      snapshot: () => client.snapshot,
+      tree: () => editor.tree,
+      mode: () => live.current.mode.kind,
+      sketchPoint: (x, y) => {
+        const sk = live.current.sketch;
+        if (!sk || !viewer) return null;
+        const p = sk.plane;
+        const yv = planeY(p);
+        const w = {
+          x: p.o[0] + p.x[0] * x + yv[0] * y,
+          y: p.o[1] + p.x[1] * x + yv[1] * y,
+          z: p.o[2] + p.x[2] * x + yv[2] * y,
+        };
+        const s = viewer.project(w);
+        const r = viewer.canvas.getBoundingClientRect();
+        return { x: r.left + s.x, y: r.top + s.y };
+      },
+      screenPoint: (x, y, z) => {
+        if (!viewer) return null;
+        const s = viewer.project({ x, y, z });
+        const r = viewer.canvas.getBoundingClientRect();
+        return { x: r.left + s.x, y: r.top + s.y };
+      },
+      countModelPixels: () => viewer?.countModelPixels() ?? 0,
+      hitsModel: (x, y) => viewer?.pickModel(x, y) != null,
+    };
+    return () => {
+      delete window.__cadabraTeen;
+    };
+  }, [client, viewer, editor]);
+
+  // --- Screen -------------------------------------------------------------------------
+
+  const failed = new Set(engine.errors.map((e) => e.featureId).filter(Boolean));
+  const firstError = engine.errors[0] ?? null;
+  const failedItem = firstError ? findItem(work, firstError.featureId) : null;
+  const tab = mode.kind === 'sketch' ? 'sketch' : mode.kind === 'check' ? 'check' : 'features';
+  const editingId = mode.kind === 'sketch' ? mode.id : null;
+  const activeId =
+    mode.kind === 'item' || mode.kind === 'confirm'
+      ? mode.id
+      : mode.kind === 'feature'
+        ? mode.draft.id
+        : mode.kind === 'next'
+          ? mode.sketchId
+          : null;
+
+  const featureError =
+    mode.kind === 'feature'
+      ? (engine.errors.find((e) => e.featureId === mode.draft.id)?.message ?? null)
+      : null;
+
+  const panel = (() => {
+    if (mode.kind === 'sketch' && sketch && status)
+      return (
+        <SketchPanel
+          sketch={sketch}
+          status={status}
+          ask={ask}
+          selection={selection}
+          unit={unit}
+          note={note}
+          where={whereText(sketch)}
+          onSet={onSetDim}
+          onRemoveDim={(id) => commitSketch(removeDim(sketch, id))}
+          onAsk={(a) => {
+            setAsk(a);
+            setSelection(a.kind === 'entity' ? { entity: a.id } : null);
+          }}
+          onDelete={() => {
+            if (selection && 'entity' in selection)
+              commitSketch(deleteEntities(sketch, [selection.entity]));
+            setSelection(null);
+            setAsk(null);
+          }}
+          onFinish={finishSketch}
+        />
+      );
+    if (mode.kind === 'feature')
+      return (
+        <FeaturePanel
+          key={mode.draft.id}
+          tree={work}
+          draft={mode.draft}
+          isNew={mode.isNew}
+          unit={unit}
+          error={featureError}
+          onChange={(d) => setWsMode({ ...mode, draft: d })}
+          onOk={okFeature}
+          onCancel={() => setMode({ kind: 'part' })}
+          onDelete={mode.isNew ? undefined : () => askDelete(mode.draft.id)}
+          onRename={
+            mode.isNew
+              ? undefined
+              : (name) => {
+                  const next = renameItem(editor.tree, mode.draft.id, name);
+                  editor.change(next);
+                  const it = findItem(next, mode.draft.id);
+                  if (it) setWsMode({ ...mode, draft: { ...mode.draft, name: it.name } });
+                }
+          }
+          onSuppress={
+            mode.isNew
+              ? undefined
+              : (off) => {
+                  track(off ? 'switch off' : 'switch on');
+                  editor.change(setSuppressed(editor.tree, mode.draft.id, off));
+                  const d = { ...mode.draft };
+                  if (off) d.suppressed = true;
+                  else delete d.suppressed;
+                  setWsMode({ ...mode, draft: d });
+                }
+          }
+        />
+      );
+    if (mode.kind === 'pick')
+      return (
+        <aside class="side-panel" data-testid="pick-panel">
+          <h2>New sketch</h2>
+          <p class="muted">Pick where to draw: a plane, or click a flat face of the part.</p>
+          <div class="plane-btns">
+            {(['top', 'front', 'right'] as BasePlane[]).map((p) => (
+              <button
+                type="button"
+                key={p}
+                class="panel-btn"
+                data-testid={`plane-${p}`}
+                onClick={() => startSketchOn(BASE_PLANES[p], { base: p })}
+              >
+                {p[0]!.toUpperCase() + p.slice(1)} plane
+              </button>
+            ))}
+          </div>
+          {note && (
+            <p class="panel-note" role="alert">
+              {note}
+            </p>
+          )}
+          <div class="panel-foot">
+            <button type="button" class="panel-btn" onClick={() => setMode({ kind: 'part' })}>
+              Cancel
+            </button>
+          </div>
+        </aside>
+      );
+    if (mode.kind === 'next') {
+      const sk = findSketch(tree, mode.sketchId);
+      return (
+        <aside class="side-panel" data-testid="next-panel">
+          <h2>Next step</h2>
+          <p class="muted">What should {sk?.name ?? 'the sketch'} become?</p>
+          {(['extrude', 'cut', 'revolve'] as const).map((k) => (
+            <button
+              type="button"
+              key={k}
+              class="big-choice"
+              data-testid={`next-${k}`}
+              onClick={() => newFeature(k, mode.sketchId)}
+            >
+              {k === 'extrude' ? <ExtrudeIcon /> : k === 'cut' ? <CutIcon /> : <RevolveIcon />}
+              <span>
+                <strong>{KIND_TITLE[k]}</strong>
+                <small>{KIND_HINT[k]}</small>
+              </span>
+            </button>
+          ))}
+          <div class="panel-foot">
+            <button type="button" class="panel-btn" onClick={() => setMode({ kind: 'part' })}>
+              Not now
+            </button>
+          </div>
+        </aside>
+      );
+    }
+    if (mode.kind === 'item') {
+      const it = findItem(tree, mode.id);
+      if (!it) return null;
+      return (
+        <aside class="side-panel" data-testid="item-panel">
+          <h2>{it.name}</h2>
+          {it.kind === 'sketch' && <p class="muted">Sketch {whereText(it)}</p>}
+          <button
+            type="button"
+            class="panel-btn primary"
+            data-testid="edit-sketch"
+            onClick={() => openSketch(it.id)}
+          >
+            Edit sketch
+          </button>
+          <label class="field">
+            <strong>Name</strong>
+            <input
+              key={it.id}
+              defaultValue={it.name}
+              maxLength={30}
+              data-testid="item-name"
+              onChange={(e) => editor.change(renameItem(editor.tree, it.id, e.currentTarget.value))}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            />
+          </label>
+          <button
+            type="button"
+            class="panel-btn danger"
+            data-testid="delete-item"
+            onClick={() => askDelete(it.id)}
+          >
+            Delete
+          </button>
+        </aside>
+      );
+    }
+    if (mode.kind === 'confirm') {
+      const it = findItem(tree, mode.id);
+      const deps = mode.dependents.map((id) => findItem(tree, id)?.name ?? id);
+      return (
+        <aside class="side-panel" data-testid="confirm-panel">
+          <h2>Delete {it?.name}?</h2>
+          <p role="alert">
+            {deps.join(', ')} {deps.length === 1 ? 'is' : 'are'} made from {it?.name}. Deleting it
+            deletes {deps.length === 1 ? 'that' : 'those'} too.
+          </p>
+          <div class="panel-foot two">
+            <button type="button" class="panel-btn" onClick={() => setMode({ kind: 'part' })}>
+              Keep
+            </button>
+            <button
+              type="button"
+              class="panel-btn danger"
+              data-testid="confirm-delete"
+              onClick={() => {
+                track('delete with dependents');
+                editor.change(deleteItems(editor.tree, [mode.id, ...mode.dependents]));
+                setMode({ kind: 'part' });
+              }}
+            >
+              Delete all
+            </button>
+          </div>
+        </aside>
+      );
+    }
+    if (mode.kind === 'check') {
+      return (
+        <aside class="side-panel" data-testid="check-panel">
+          <h2>Check</h2>
+          {check.status === 'checking' && <p class="muted">Checking…</p>}
+          {check.status === 'failed' && (
+            <p>The check couldn't run. Try again after the next change.</p>
+          )}
+          {issues && issues.length === 0 && (
+            <p class="check-ok" data-testid="check-ok">
+              Ready to print · fits {printer.name}
+            </p>
+          )}
+          {issues && issues.length > 0 && (
+            <ul class="check-list">
+              {issues.map((i) => (
+                <li key={i.kind}>{i.message}</li>
+              ))}
+            </ul>
+          )}
+          {check.status === 'done' && !check.analysis.empty && (
+            <p class="muted" data-testid="check-size">
+              Size {formatLength(check.analysis.size.x, unit, 'teen')} ×{' '}
+              {formatLength(check.analysis.size.y, unit, 'teen')} ×{' '}
+              {formatLength(check.analysis.size.z, unit, 'teen')}
+            </p>
+          )}
+          <button type="button" class="panel-btn primary" onClick={() => setPrintOpen(true)}>
+            Export for printing
+          </button>
+        </aside>
+      );
+    }
+    // Part mode: a short guide.
+    return (
+      <aside class="side-panel" data-testid="part-panel">
+        <h2>{items.length === 0 ? 'Start a part' : 'Part'}</h2>
+        {items.length === 0 ? (
+          <p class="muted">
+            Press <strong>Sketch</strong>, pick a plane, and draw. Then type the sizes and press{' '}
+            <strong>Extrude</strong>.
+          </p>
+        ) : (
+          <p class="muted">
+            Pick a sketch or feature in the tree to change it. Everything after it rebuilds.
+          </p>
+        )}
+        {note && (
+          <p class="panel-note" role="alert">
+            {note}
+          </p>
+        )}
+        <button type="button" class="panel-btn" onClick={() => setKeysOpen(true)}>
+          <KeysIcon size={20} /> Keyboard shortcuts
+        </button>
+      </aside>
+    );
+  })();
+
+  const saveText =
+    ed.saveStatus === 'failed'
+      ? 'Not saved yet… trying again'
+      : ed.saveStatus === 'saving'
+        ? 'Saving…'
+        : '✓ Saved';
+
+  return (
+    <main class="teen-ws" data-testid="teen-workspace">
+      <header class="tw-top">
+        <button type="button" class="tw-brand" aria-label="Home" onClick={goHome}>
+          <CubeLogo />
+          <span data-testid="app-name">Cadabra Teen</span>
+        </button>
+        <input
+          class="tw-name"
+          aria-label="Part name"
+          maxLength={40}
+          defaultValue={ed.project.name}
+          onInput={(e) => editor.rename(e.currentTarget.value)}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+        <span
+          class={`tw-saved ${ed.saveStatus}`}
+          role="status"
+          data-testid={ed.saveStatus === 'failed' ? 'save-note' : 'saved'}
+        >
+          {saveText}
+        </span>
+        <div class="tw-undo">
+          <button
+            type="button"
+            aria-label="Undo"
+            disabled={!ed.canUndo}
+            onClick={() => editor.undo()}
+          >
+            <UndoIcon size={22} />
+          </button>
+          <button
+            type="button"
+            aria-label="Redo"
+            disabled={!ed.canRedo}
+            onClick={() => editor.redo()}
+          >
+            <RedoIcon size={22} />
+          </button>
+        </div>
+        <div class="tw-toggle" role="group" aria-label="Mode">
+          <button type="button" aria-pressed={false} onClick={() => onMode('kid')}>
+            Kid
+          </button>
+          <button type="button" aria-pressed={true}>
+            Teen
+          </button>
+        </div>
+        <div class="tw-toggle" role="group" aria-label="Units">
+          <button type="button" aria-pressed={unit === 'mm'} onClick={() => onUnit('mm')}>
+            mm
+          </button>
+          <button type="button" aria-pressed={unit === 'in'} onClick={() => onUnit('in')}>
+            in
+          </button>
+        </div>
+        <button
+          type="button"
+          class="tw-export"
+          data-testid="print-button"
+          onClick={() => {
+            track('open export');
+            setPrintOpen(true);
+          }}
+        >
+          Export
+        </button>
+      </header>
+
+      <nav class="tw-tabs" aria-label="Tabs">
+        <button
+          type="button"
+          aria-pressed={tab === 'features'}
+          onClick={() => (mode.kind === 'sketch' ? finishSketch() : setMode({ kind: 'part' }))}
+        >
+          Features
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === 'sketch'}
+          onClick={() => mode.kind !== 'sketch' && setMode({ kind: 'pick' })}
+        >
+          Sketch
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === 'check'}
+          onClick={() => {
+            if (mode.kind === 'sketch') finishSketch();
+            setMode({ kind: 'check' });
+          }}
+        >
+          Check
+        </button>
+      </nav>
+
+      <div class="tw-tools" role="toolbar" aria-label="Tools">
+        {mode.kind === 'sketch' ? (
+          <>
+            {SKETCH_TOOLS.map((t) => (
+              <button
+                type="button"
+                key={t.tool}
+                class="tool"
+                aria-pressed={tool === t.tool}
+                title={`${t.label} (${t.key})`}
+                data-testid={`tool-${t.tool}`}
+                onClick={() => chooseTool(t.tool)}
+              >
+                {t.icon}
+                <span>{t.label}</span>
+              </button>
+            ))}
+            <span class="tool-sep" />
+            <button
+              type="button"
+              class="tool"
+              aria-pressed={tool === 'dim'}
+              title="Dimension (D)"
+              data-testid="tool-dim"
+              onClick={() => chooseTool('dim')}
+            >
+              <DimIcon />
+              <span>Dimension</span>
+              <small>set a size</small>
+            </button>
+            <button
+              type="button"
+              class="tool"
+              aria-pressed={tool === 'trim'}
+              title="Trim (T)"
+              data-testid="tool-trim"
+              onClick={() => chooseTool('trim')}
+            >
+              <TrimIcon />
+              <span>Trim</span>
+              <small>cut off extra</small>
+            </button>
+            <button
+              type="button"
+              class="finish-btn"
+              data-testid="finish-sketch"
+              onClick={finishSketch}
+            >
+              Finish sketch
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              class="tool wide"
+              title="New sketch (S)"
+              data-testid="tool-sketch"
+              aria-pressed={mode.kind === 'pick'}
+              onClick={() => setMode({ kind: 'pick' })}
+            >
+              <SketchIcon />
+              <span>Sketch</span>
+              <small>draw on a plane</small>
+            </button>
+            {(['extrude', 'cut', 'revolve'] as const).map((k) => (
+              <button
+                type="button"
+                key={k}
+                class="tool wide"
+                title={`${KIND_TITLE[k]} (${k === 'extrude' ? 'E' : k === 'cut' ? 'X' : 'R'})`}
+                data-testid={`tool-${k}`}
+                aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === k}
+                onClick={() => newFeature(k)}
+              >
+                {k === 'extrude' ? <ExtrudeIcon /> : k === 'cut' ? <CutIcon /> : <RevolveIcon />}
+                <span>{KIND_TITLE[k]}</span>
+                <small>{KIND_HINT[k]}</small>
+              </button>
+            ))}
+            <span class="tool-sep" />
+            <button type="button" class="tool" title="Fit view (F)" onClick={() => view('3d')}>
+              <FitIcon />
+              <span>Fit</span>
+            </button>
+            <button
+              type="button"
+              class="tool"
+              title="Keyboard shortcuts (?)"
+              data-testid="shortcuts"
+              onClick={() => setKeysOpen(true)}
+            >
+              <KeysIcon />
+              <span>Shortcuts</span>
+            </button>
+            {mode.kind === 'check' && (
+              <button type="button" class="finish-btn blue" onClick={() => setPrintOpen(true)}>
+                <ExportIcon /> Export
+              </button>
+            )}
+          </>
+        )}
+      </div>
+
+      <div class="tw-body">
+        <TreePanel
+          tree={work}
+          activeId={activeId}
+          editingId={editingId}
+          failed={failed}
+          kidCount={tree.features.length}
+          onPick={pickItem}
+          onOpen={openItem}
+          onRollback={(k, key) => {
+            track('rollback');
+            editor.change(setRollback(editor.tree, k), key);
+          }}
+        />
+
+        <div class="tw-stage">
+          <ModelView
+            snapshot={engine}
+            unit={unit}
+            onRetry={() => client.retry()}
+            onViewer={setViewer}
+            theme="teen"
+          />
+          {viewer && sketch && status && sketchIt && (
+            <SketchOverlay
+              viewer={viewer}
+              sketch={sketch}
+              status={status}
+              tool={tool}
+              selection={selection}
+              preview={sketchIt.preview}
+              pendingPoint={sketchIt.pendingDimPoint}
+              unit={unit}
+              onAsk={(a) => {
+                setAsk(a);
+                setSelection(a.kind === 'entity' ? { entity: a.id } : null);
+              }}
+            />
+          )}
+          {viewer && mode.kind === 'pick' && <PlanesOverlay viewer={viewer} unit={unit} />}
+
+          {sketch && status && sketch.entities.length > 0 && (
+            <p
+              class={`size-pill ${status.missing === 0 ? 'ok' : ''}`}
+              data-testid="missing-pill"
+              role="status"
+            >
+              <span class="dot" aria-hidden="true" />
+              {status.missing === 0 ? (
+                <strong>Fully sized</strong>
+              ) : (
+                <>
+                  <strong>
+                    {status.missing} size{status.missing === 1 ? '' : 's'} missing
+                  </strong>
+                  {status.hint && <span> · {status.hint}</span>}
+                </>
+              )}
+            </p>
+          )}
+
+          {firstError &&
+            engine.status !== 'error' &&
+            !(mode.kind === 'feature' && mode.draft.id === firstError.featureId) && (
+              <div class="fail-banner" role="alert" data-testid="fail-banner">
+                <strong>
+                  {failedItem ? `${failedItem.name} can't be built` : "This part can't be built"}
+                </strong>
+                <span>{firstError.message}</span>
+                <span class="muted">
+                  {engine.model ? 'Showing the last part that worked.' : ''}
+                </span>
+                {failedItem && failedItem.kind !== 'sketch' && mode.kind !== 'feature' && (
+                  <button
+                    type="button"
+                    class="panel-btn"
+                    data-testid="fail-edit"
+                    onClick={() => pickItem(failedItem)}
+                  >
+                    Edit {failedItem.name}
+                  </button>
+                )}
+              </div>
+            )}
+
+          {noteShown && (
+            <p class="fail-banner info" role="alert" data-testid="ws-notice">
+              {noteShown}
+              <button type="button" class="panel-btn" onClick={() => setNoteShown(null)}>
+                OK
+              </button>
+            </p>
+          )}
+
+          <div class="view-btns" role="group" aria-label="Views">
+            <button type="button" onClick={() => view('top')} title="Top (1)">
+              Top
+            </button>
+            <button type="button" onClick={() => view('front')} title="Front (2)">
+              Front
+            </button>
+            <button type="button" onClick={() => view('right')} title="Right (3)">
+              Right
+            </button>
+            <button type="button" onClick={() => view('3d')} title="3D (0)">
+              3D
+            </button>
+          </div>
+
+          <div class="tw-zoom">
+            <button type="button" aria-label="Zoom in" onClick={() => viewer?.zoom(0.8)}>
+              <PlusIcon size={22} />
+            </button>
+            <button type="button" aria-label="Zoom out" onClick={() => viewer?.zoom(1.25)}>
+              <MinusIcon size={22} />
+            </button>
+          </div>
+
+          {sketch && (
+            <p class="where-chip" data-testid="where-chip">
+              Sketching {whereText(sketch)}
+            </p>
+          )}
+          {mode.kind === 'pick' && (
+            <p class="where-chip">Pick a plane on the right, or click a flat face of the part</p>
+          )}
+          {isFeatureMode(mode) && (
+            <p class="where-chip">
+              {KIND_TITLE[mode.draft.kind]}: {KIND_HINT[mode.draft.kind]}
+            </p>
+          )}
+        </div>
+
+        {panel}
+      </div>
+
+      {keysOpen && (
+        <div
+          class="keys-sheet"
+          role="dialog"
+          aria-label="Keyboard shortcuts"
+          data-testid="keys-sheet"
+        >
+          <div class="keys-card">
+            <h2>Keyboard shortcuts</h2>
+            <table>
+              <tbody>
+                {SHORTCUTS.map(([k, what]) => (
+                  <tr key={k}>
+                    <th>{k}</th>
+                    <td>{what}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p class="muted">
+              Mouse: left-drag turns the view, right-drag moves it, the wheel zooms.
+            </p>
+            <button type="button" class="panel-btn primary" onClick={() => setKeysOpen(false)}>
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {printOpen && (
+        <PrintSheet
+          client={client}
+          tree={tree}
+          buildName={ed.project.name}
+          printer={printer}
+          unit={unit}
+          check={check}
+          onShow={(id) => {
+            setPrintOpen(false);
+            const it = findItem(tree, id);
+            if (it) pickItem(it);
+          }}
+          onClose={() => setPrintOpen(false)}
+        />
+      )}
+    </main>
+  );
+}
+
+function isFeatureMode(m: WsMode): m is { kind: 'feature'; draft: TeenFeature; isNew: boolean } {
+  return m.kind === 'feature';
+}

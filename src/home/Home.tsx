@@ -94,8 +94,12 @@ export function Home({
             <PlusIcon size={56} />
           </span>
           <span class="card-text">
-            <strong>Build!</strong>
-            <span>Free building: an empty floor</span>
+            <strong>{mode === 'teen' ? 'New part' : 'Build!'}</strong>
+            <span>
+              {mode === 'teen'
+                ? 'Sketch, extrude, cut: start from a plane'
+                : 'Free building: an empty floor'}
+            </span>
           </span>
         </button>
         <button type="button" class="open-card" onClick={() => fileInput.current?.click()}>
@@ -130,46 +134,48 @@ export function Home({
         </p>
       )}
 
-      <h2 class="section-title">Lessons</h2>
-      <section class="lessons" data-testid="lessons">
-        {LESSON_LIST.map((l, i) => {
-          const p = progress[l.id];
-          const total = l.stepCount;
-          const state = p?.done ? 'done' : p && p.step > 0 ? 'going' : 'new';
-          return (
-            <button
-              type="button"
-              class={`lesson-card${state === 'going' ? ' going' : ''}`}
-              key={l.id}
-              data-testid={`lesson-${l.id}`}
-              data-state={state}
-              aria-label={`${l.title}${p?.done ? ', done' : p && p.step > 0 ? `, step ${p.step + 1} of ${total}` : ''}`}
-              onClick={() =>
-                void onOpenLesson(l.id).then((ok) => {
-                  if (!ok) setNotice("That lesson couldn't be opened.");
-                })
-              }
-            >
-              <span class="lesson-pic" style={{ background: l.tint }}>
-                <LessonPicture kind={l.picture} />
-                {p?.done && (
-                  <span class="lesson-done" data-testid="lesson-done-badge">
-                    <CheckIcon size={22} />
+      {mode === 'kid' && <h2 class="section-title">Lessons</h2>}
+      {mode === 'kid' && (
+        <section class="lessons" data-testid="lessons">
+          {LESSON_LIST.map((l, i) => {
+            const p = progress[l.id];
+            const total = l.stepCount;
+            const state = p?.done ? 'done' : p && p.step > 0 ? 'going' : 'new';
+            return (
+              <button
+                type="button"
+                class={`lesson-card${state === 'going' ? ' going' : ''}`}
+                key={l.id}
+                data-testid={`lesson-${l.id}`}
+                data-state={state}
+                aria-label={`${l.title}${p?.done ? ', done' : p && p.step > 0 ? `, step ${p.step + 1} of ${total}` : ''}`}
+                onClick={() =>
+                  void onOpenLesson(l.id).then((ok) => {
+                    if (!ok) setNotice("That lesson couldn't be opened.");
+                  })
+                }
+              >
+                <span class="lesson-pic" style={{ background: l.tint }}>
+                  <LessonPicture kind={l.picture} />
+                  {p?.done && (
+                    <span class="lesson-done" data-testid="lesson-done-badge">
+                      <CheckIcon size={22} />
+                    </span>
+                  )}
+                </span>
+                <strong>
+                  {i + 1} · {l.title}
+                </strong>
+                {state === 'going' && (
+                  <span class="lesson-bar" data-testid="lesson-bar" aria-hidden="true">
+                    <i style={{ width: `${Math.round(((p?.step ?? 0) / total) * 100)}%` }} />
                   </span>
                 )}
-              </span>
-              <strong>
-                {i + 1} · {l.title}
-              </strong>
-              {state === 'going' && (
-                <span class="lesson-bar" data-testid="lesson-bar" aria-hidden="true">
-                  <i style={{ width: `${Math.round(((p?.step ?? 0) / total) * 100)}%` }} />
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </section>
+              </button>
+            );
+          })}
+        </section>
+      )}
 
       <h2 class="section-title">My builds</h2>
       <section class="builds" data-testid="builds">

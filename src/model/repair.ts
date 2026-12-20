@@ -6,6 +6,7 @@ import type { FeatureTree } from './featureTree';
 import { isColorId } from './colors';
 import { DEFAULT_TEXT } from './featureTree';
 import { isGoodDraft } from './outlineBasics';
+import { repairTeen } from './teenBasics';
 
 export const MAX_SHAPE_NAME = 30;
 
@@ -36,5 +37,7 @@ export function repairTree<T extends FeatureTree>(tree: T): T {
       }
     }
   }
+  // Teen items: names, switches, sizes that point at nothing, the rollback bar.
+  if ('teen' in tree || 'rollback' in tree) repairTeen(tree as unknown as Record<string, unknown>);
   return tree;
 }

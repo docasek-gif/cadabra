@@ -5,6 +5,9 @@ import { box, emptyTree, sphere } from '../../src/model/featureTree';
 import { pencilCup } from '../../src/model/samples';
 import { newProject, projectToFile } from '../../src/project/project';
 import { add, dragTo, press, shapes, stepNum } from '../helpers/lessonUi';
+import { addCircle, newSketch, setDim } from '../../src/model/sketchEdit';
+import type { SketchPlane } from '../../src/model/teenTypes';
+import { cut, extrude, ok, rectSketch, teenTree } from '../helpers/teen';
 
 test.setTimeout(120_000);
 
@@ -386,4 +389,101 @@ test('M7 settings: grown-up and teacher file maker', async ({ page }) => {
   await page.getByTestId('teacher-step-0').fill('Add a box for the body.');
   await page.getByTestId('teacher-step-1').fill('Add a ball for the head.');
   await page.screenshot(shot('m7-settings-teacher'));
+});
+
+// ---- Milestone 8: Cadabra Teen ----
+
+/** A desk organizer like the teen mockup: a 3.5 × 3.5 × 2 in block, three Ø 0.875 in pen holes
+ * sketched on its top face (one spacing not typed yet), cut through. */
+function deskOrganizer(sizedAll = false) {
+  const IN = 25.4;
+  const topFace = { o: [0, 0, 2 * IN], n: [0, 0, 1], x: [1, 0, 0] } as SketchPlane;
+  let s2 = newSketch('s2', 'Sketch 2', topFace, { face: 'top' });
+  const xs = [0.7, 1.75, 2.8];
+  for (const x of xs) s2 = ok(addCircle(s2, { at: [x * IN, 1.75 * IN] }, 0.4375 * IN));
+  s2.entities.forEach((e) => (s2 = ok(setDim(s2, { t: 'r', e: e.id }, 0.4375 * IN))));
+  const centers = s2.entities.map((e) => (e as { c: string }).c);
+  centers.forEach((c, i) => {
+    s2 = ok(setDim(s2, { t: 'dy', a: 'O', b: c }, 1.75 * IN));
+    if (i !== 1 || sizedAll) s2 = ok(setDim(s2, { t: 'dx', a: 'O', b: c }, xs[i]! * IN));
+  });
+  return teenTree(
+    rectSketch('s1', 3.5 * IN, 3.5 * IN),
+    extrude('x1', 's1', 2 * IN, { name: 'Extrude 1' }),
+    s2,
+    cut('c1', 's2'),
+  );
+}
+
+async function openTeen(page: import('@playwright/test').Page, tree: ReturnType<typeof emptyTree>) {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'cadabra.settings.v1',
+      JSON.stringify({ mode: 'teen', unit: 'in', printer: 'bambu-p1s', drawUnlocked: false }),
+    ),
+  );
+  await page.goto('./');
+  const p = newProject({ name: 'Desk organizer', tree });
+  await page.getByTestId('open-file').setInputFiles(fileOf('x.cadabra', projectToFile(p)));
+  await expect(page.getByTestId('teen-workspace')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => window.__cadabraTeen?.snapshot().model?.volume ?? 0), {
+      timeout: 90_000,
+    })
+    .toBeGreaterThan(0);
+}
+
+test('M8 home in teen mode', async ({ page }) => {
+  await openTeen(page, deskOrganizer(true));
+  await page.getByRole('button', { name: 'Home', exact: true }).click();
+  await expect(page.getByTestId('build-tile')).toHaveCount(1);
+  await page.screenshot(shot('m8-home-teen'));
+});
+
+test('M8 sketch on the top face, sizes and one missing', async ({ page }) => {
+  await openTeen(page, deskOrganizer());
+  await page.getByTestId('tree-s2').click();
+  await page.getByTestId('edit-sketch').click();
+  await expect(page.getByTestId('missing-pill')).toContainText('1 size missing');
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await page.getByTestId('tool-line').click();
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('m8-sketch'));
+});
+
+test('M8 part after extrude and cut, with the feature tree', async ({ page }) => {
+  await openTeen(page, deskOrganizer(true));
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('m8-part'));
+});
+
+test('M8 rollback bar part way', async ({ page }) => {
+  await openTeen(page, deskOrganizer(true));
+  const bar = page.getByTestId('rollback-bar');
+  await bar.focus();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(bar).toHaveAttribute('aria-valuenow', '2');
+  await page.locator('.tw-stage').click({ position: { x: 5, y: 300 } });
+  await page.waitForTimeout(1500);
+  await page.screenshot(shot('m8-rollback'));
+});
+
+test('M8 a feature that fails', async ({ page }) => {
+  await openTeen(page, deskOrganizer(true));
+  await page.getByTestId('tree-c1').click();
+  await page.getByTestId('choice-up').click();
+  await page.getByTestId('feature-ok').click();
+  await expect(page.getByTestId('fail-banner')).toBeVisible({ timeout: 60_000 });
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('m8-failed'));
+});
+
+test('M8 shortcuts list', async ({ page }) => {
+  await openTeen(page, deskOrganizer(true));
+  await page.getByTestId('shortcuts').click();
+  await expect(page.getByTestId('keys-sheet')).toBeVisible();
+  await page.screenshot(shot('m8-shortcuts'));
 });
