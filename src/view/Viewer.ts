@@ -53,7 +53,7 @@ const TEEN = {
   ground: '#dfe5ee',
   gridMajor: '#c3ccd9',
   gridMinor: '#e1e6ee',
-  model: '#aab7cb',
+  model: '#c4cedd',
   edge: '#2c3a52',
 };
 

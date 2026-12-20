@@ -393,22 +393,22 @@ test('M7 settings: grown-up and teacher file maker', async ({ page }) => {
 
 // ---- Milestone 8: Cadabra Teen ----
 
-/** A desk organizer like the teen mockup: a 3 × 3 × 2 in block, three Ø 0.875 in pen holes
+/** A desk organizer like the teen mockup: a 3.5 × 3.5 × 2 in block, three Ø 0.875 in pen holes
  * sketched on its top face (one spacing not typed yet), cut through. */
 function deskOrganizer(sizedAll = false) {
   const IN = 25.4;
   const topFace = { o: [0, 0, 2 * IN], n: [0, 0, 1], x: [1, 0, 0] } as SketchPlane;
   let s2 = newSketch('s2', 'Sketch 2', topFace, { face: 'top' });
-  const xs = [0.75, 1.5, 2.25];
-  for (const x of xs) s2 = ok(addCircle(s2, { at: [x * IN, 1.5 * IN] }, 0.4375 * IN));
+  const xs = [0.7, 1.75, 2.8];
+  for (const x of xs) s2 = ok(addCircle(s2, { at: [x * IN, 1.75 * IN] }, 0.4375 * IN));
   s2.entities.forEach((e) => (s2 = ok(setDim(s2, { t: 'r', e: e.id }, 0.4375 * IN))));
   const centers = s2.entities.map((e) => (e as { c: string }).c);
   centers.forEach((c, i) => {
-    s2 = ok(setDim(s2, { t: 'dy', a: 'O', b: c }, 1.5 * IN));
+    s2 = ok(setDim(s2, { t: 'dy', a: 'O', b: c }, 1.75 * IN));
     if (i !== 1 || sizedAll) s2 = ok(setDim(s2, { t: 'dx', a: 'O', b: c }, xs[i]! * IN));
   });
   return teenTree(
-    rectSketch('s1', 3 * IN, 3 * IN),
+    rectSketch('s1', 3.5 * IN, 3.5 * IN),
     extrude('x1', 's1', 2 * IN, { name: 'Extrude 1' }),
     s2,
     cut('c1', 's2'),
@@ -446,6 +446,8 @@ test('M8 sketch on the top face, sizes and one missing', async ({ page }) => {
   await page.getByTestId('edit-sketch').click();
   await expect(page.getByTestId('missing-pill')).toContainText('1 size missing');
   await page.getByRole('button', { name: '3D', exact: true }).click();
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
   await page.getByTestId('tool-line').click();
   await page.waitForTimeout(800);
   await page.screenshot(shot('m8-sketch'));
@@ -475,7 +477,6 @@ test('M8 a feature that fails', async ({ page }) => {
   await page.getByTestId('choice-up').click();
   await page.getByTestId('feature-ok').click();
   await expect(page.getByTestId('fail-banner')).toBeVisible({ timeout: 60_000 });
-  await page.getByTestId('tree-c1').click();
   await page.waitForTimeout(800);
   await page.screenshot(shot('m8-failed'));
 });

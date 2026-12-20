@@ -162,21 +162,34 @@ export function SketchOverlay({
     );
   }
   for (const e of sketch.entities) {
-    if (!status.under.has(e.id) || dimmed.has(e.id)) continue;
-    if (e.t === 'line' && status.lengthFixed.has(e.id)) continue;
+    if (!status.under.has(e.id)) continue;
+    const sized = dimmed.has(e.id) || (e.t === 'line' && status.lengthFixed.has(e.id));
+    // A sized line that is only missing its place gets no tag (its points show it); a circle
+    // or arc with its size set but not its place gets "position ?" (like "spacing ?").
+    if (sized && e.t === 'line') continue;
     const m = e.t === 'circle' ? pts.get(e.c) : entityMiddle(e, pts);
+    // Tags sit just above a circle (its size label is at the upper right).
     const c = m && (e.t === 'circle' ? proj([m[0], m[1] + e.r]) : proj(m));
     if (!c) continue;
-    const text = e.t === 'line' ? 'length ?' : e.t === 'circle' ? 'Ø ?' : 'R ?';
+    const text = sized
+      ? 'position ?'
+      : e.t === 'line'
+        ? 'length ?'
+        : e.t === 'circle'
+          ? 'Ø ?'
+          : 'R ?';
+    const anchor = e.t === 'circle' ? e.c : e.a;
     tags.push(
       <Tag
         key={`q-${e.id}`}
         x={c.x}
-        y={c.y - (e.t === 'circle' ? 16 : 0)}
+        y={c.y - (e.t === 'circle' ? 18 : 0)}
         text={text}
         kind="missing"
-        onClick={() => onAsk({ kind: 'entity', id: e.id })}
-        testId={`missing-${e.id}`}
+        onClick={() =>
+          onAsk(sized ? { kind: 'points', a: ORIGIN_ID, b: anchor } : { kind: 'entity', id: e.id })
+        }
+        testId={sized ? `place-${e.id}` : `missing-${e.id}`}
       />,
     );
   }

@@ -254,10 +254,24 @@ export function FeaturePanel({
 
   return (
     <aside class="side-panel" aria-label={draft.name} data-testid="feature-panel">
-      <h2>
-        {isNew ? 'Next step: ' : ''}
-        {draft.name}
-      </h2>
+      {isNew || !onRename ? (
+        <h2>
+          {isNew ? 'Next step: ' : ''}
+          {draft.name}
+        </h2>
+      ) : (
+        <input
+          class="title-input"
+          key={draft.id}
+          defaultValue={draft.name}
+          maxLength={30}
+          aria-label="Name"
+          title="Rename"
+          data-testid="item-name"
+          onChange={(e) => onRename(e.currentTarget.value)}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+      )}
       <p class="muted kind-hint">
         {KIND_TITLE[draft.kind]} ({KIND_HINT[draft.kind]})
       </p>
@@ -289,18 +303,6 @@ export function FeaturePanel({
 
       {!isNew && (
         <section class="item-tools">
-          {onRename && (
-            <label class="field">
-              <strong>Name</strong>
-              <input
-                defaultValue={draft.name}
-                maxLength={30}
-                data-testid="item-name"
-                onChange={(e) => onRename(e.currentTarget.value)}
-                onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-              />
-            </label>
-          )}
           <div class="row-btns">
             {onSuppress && (
               <button

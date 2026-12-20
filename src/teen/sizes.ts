@@ -37,9 +37,9 @@ export function entityName(sk: SketchItem, id: string): string {
 export function pointName(sk: SketchItem, id: string): string {
   if (id === ORIGIN_ID) return 'origin';
   const c = sk.entities.find((e) => e.t === 'circle' && e.c === id);
-  if (c) return `center of ${entityName(sk, c.id)}`;
+  if (c) return `${entityName(sk, c.id)} center`;
   const e = sk.entities.find((x) => x.t !== 'circle' && (x.a === id || x.b === id));
-  return e ? `end of ${entityName(sk, e.id)}` : 'point';
+  return e ? `${entityName(sk, e.id)} end` : 'point';
 }
 
 export function dimRows(sk: SketchItem, ask: DimAsk): DimRow[] {
@@ -84,5 +84,7 @@ export function dimText(sk: SketchItem, d: SkDim, unit: Unit): string {
 export function dimAbout(sk: SketchItem, d: SkDim): string {
   if (d.t === 'len') return entityName(sk, d.e);
   if (d.t === 'r') return entityName(sk, d.e);
+  if (d.a === ORIGIN_ID) return pointName(sk, d.b);
+  if (d.b === ORIGIN_ID) return pointName(sk, d.a);
   return `${pointName(sk, d.a)} → ${pointName(sk, d.b)}`;
 }

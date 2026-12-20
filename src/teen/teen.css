@@ -32,6 +32,16 @@
   font-size: inherit;
   color: inherit;
 }
+.teen-ws h1,
+.teen-ws h2,
+.teen-ws h3,
+.teen-ws h4 {
+  font-family: inherit;
+  font-weight: 650;
+}
+.teen-ws button {
+  font-weight: 500;
+}
 .teen-ws .muted {
   color: var(--tw-muted);
   font-weight: 400;
@@ -535,7 +545,7 @@
   top: 62px;
   left: 12px;
   right: 80px;
-  max-width: 560px;
+  max-width: 440px;
   margin: 0;
   background: #fff4f2;
   border: 1px solid #efb7b0;
@@ -846,4 +856,23 @@
 }
 .keys-card td {
   padding: 5px 0;
+}
+
+.title-input {
+  font-size: 16px !important;
+  font-weight: 650;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  background: transparent;
+}
+.title-input:hover,
+.title-input:focus {
+  border-color: #c8d0dc;
+  background: #fff;
+  outline: none;
+}
+.dim-item strong {
+  white-space: nowrap;
 }

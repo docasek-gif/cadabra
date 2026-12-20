@@ -1124,25 +1124,29 @@ export default function TeenWorkspace({
             </p>
           )}
 
-          {firstError && engine.status !== 'error' && (
-            <div class="fail-banner" role="alert" data-testid="fail-banner">
-              <strong>
-                {failedItem ? `${failedItem.name} can't be built` : "This part can't be built"}
-              </strong>
-              <span>{firstError.message}</span>
-              <span class="muted">{engine.model ? 'Showing the last part that worked.' : ''}</span>
-              {failedItem && failedItem.kind !== 'sketch' && mode.kind !== 'feature' && (
-                <button
-                  type="button"
-                  class="panel-btn"
-                  data-testid="fail-edit"
-                  onClick={() => pickItem(failedItem)}
-                >
-                  Edit {failedItem.name}
-                </button>
-              )}
-            </div>
-          )}
+          {firstError &&
+            engine.status !== 'error' &&
+            !(mode.kind === 'feature' && mode.draft.id === firstError.featureId) && (
+              <div class="fail-banner" role="alert" data-testid="fail-banner">
+                <strong>
+                  {failedItem ? `${failedItem.name} can't be built` : "This part can't be built"}
+                </strong>
+                <span>{firstError.message}</span>
+                <span class="muted">
+                  {engine.model ? 'Showing the last part that worked.' : ''}
+                </span>
+                {failedItem && failedItem.kind !== 'sketch' && mode.kind !== 'feature' && (
+                  <button
+                    type="button"
+                    class="panel-btn"
+                    data-testid="fail-edit"
+                    onClick={() => pickItem(failedItem)}
+                  >
+                    Edit {failedItem.name}
+                  </button>
+                )}
+              </div>
+            )}
 
           {noteShown && (
             <p class="fail-banner info" role="alert" data-testid="ws-notice">
