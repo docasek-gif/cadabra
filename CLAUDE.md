@@ -18,6 +18,16 @@ Polish 1 = branch `polish-1`, same rules as every milestone (subagents with the 
 
 When all four are done and the gate is green (lint, typecheck, unit, Playwright Chromium + WebKit repeated runs, build; screenshots zoomed in and compared): merge, tag `polish1-done`, update CLAUDE.md, write a short plain-English report of what works and what's left, then STOP.
 
+**Owner's safety rules for Polish 1 (Cadabra runs smoothly and must not be broken):**
+
+- Four separate branches, one at a time, lowest risk first: (3) premade flat shapes → `polish-1a`, tag `polish1a-done`; (1) rotation → `polish-1b`, `polish1b-done`; (4) sketch planes → `polish-1c`, `polish1c-done`; (2) lay on a face → `polish-1d`, `polish1d-done`. Each gated, merged and tagged on its own. If one fails twice: leave it unmerged, write it under "Blocked", carry on with the rest. `polish1-done` goes on `main` after the last one.
+- Do not change, skip or loosen any existing test. All current tests must pass unchanged.
+- Anything with no rotation comes out exactly as before: tests that a model saved without rotation builds with the same volume and the same STL/3MF as on `m8-done`. Rotation defaults to zero.
+- Files saved by earlier versions must still open: keep sample project files from m3 to m8 as test fixtures and add a test that opens them.
+- Kid screens stay as they are. New controls appear only when a shape is selected; nothing in the lessons changes.
+- Re-measure speed and download size; stop and report if either gets noticeably worse.
+- Every merge is tagged so a bad one can be undone. Never rewrite or delete existing tags or history.
+
 **M8 progress (keep current; a fresh session picks up from here):**
 
 - Plan: teen items live in `tree.teen` (ordered list: sketch, extrude, cut, revolve; `src/model/teenTypes.ts`) and `tree.rollback` (how many are built; missing = all). Kid shapes stay in `tree.features`. Combine: kid solids joined → teen features in order → kid holes cut everything (kid-only trees build exactly as before). Versions stay 1; an older app keeps unknown tree fields (readProject clones the tree), so it opens a teen file showing only kid shapes, never crashes.
