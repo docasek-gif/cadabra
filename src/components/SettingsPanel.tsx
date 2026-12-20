@@ -80,7 +80,7 @@ export function SettingsPanel({ unit, onUnit, printer, onPrinter, onClose }: Pro
           </p>
           <p>
             Also made with: replicad (MIT), Three.js (MIT), Preact (MIT) and the Fredoka font (SIL
-            Open Font License 1.1).
+            Open Font License 1.1), which also shapes the 3D letters.
           </p>
         </div>
       </div>

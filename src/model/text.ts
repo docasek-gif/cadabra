@@ -3,6 +3,8 @@
 // table in fontMetrics.ts was read from the same Fredoka Bold file the engine uses.
 import {
   FONT_ADVANCES,
+  FONT_INK_BOTTOM,
+  FONT_INK_TOP,
   FONT_CAP_HEIGHT,
   FONT_CHARS,
   FONT_SPACE_ADVANCE,
@@ -15,7 +17,11 @@ export const MIN_LETTER_MM = 3;
 export const MAX_LETTER_MM = 600;
 
 const ADVANCE = new Map<string, number>();
-[...FONT_CHARS].forEach((c, i) => ADVANCE.set(c, FONT_ADVANCES[i]!));
+const INK = new Map<string, [number, number]>();
+[...FONT_CHARS].forEach((c, i) => {
+  ADVANCE.set(c, FONT_ADVANCES[i]!);
+  INK.set(c, [FONT_INK_BOTTOM[i]!, FONT_INK_TOP[i]!]);
+});
 ADVANCE.set(' ', FONT_SPACE_ADVANCE);
 
 export function isSupportedChar(c: string): boolean {
@@ -74,3 +80,34 @@ export function textWidthMm(text: string, capMm: number): number {
   for (const c of text) units += ADVANCE.get(c) ?? FONT_SPACE_ADVANCE;
   return (units * fontSizeFor(capMm)) / FONT_UNITS_PER_EM;
 }
+
+/**
+ * The box around the word's ink, relative to the letters' position (x: middle of the word,
+ * y: middle of the capital letters). Letters like g, y, d and round ones go a little above and
+ * below the capitals, so this is a bit taller than the capital height.
+ */
+export function textInkBox(
+  text: string,
+  capMm: number,
+): { halfWidth: number; minY: number; maxY: number } {
+  let bottom = 0;
+  let top = FONT_CAP_HEIGHT;
+  for (const c of text) {
+    const ink = INK.get(c);
+    if (!ink) continue;
+    bottom = Math.min(bottom, ink[0]);
+    top = Math.max(top, ink[1]);
+  }
+  const perUnit = capMm / FONT_CAP_HEIGHT; // mm per font unit
+  return {
+    halfWidth: textWidthMm(text, capMm) / 2 + 0.03 * capMm,
+    minY: -capMm / 2 + bottom * perUnit,
+    maxY: -capMm / 2 + top * perUnit,
+  };
+}
+
+/**
+ * The thinnest stroke of the font, as a share of the capital height (measured from the
+ * underscore and the hyphen: 0.21). Used to tell when letters are too small to print.
+ */
+export const LETTER_STROKE_RATIO = 0.21;

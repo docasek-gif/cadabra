@@ -20,6 +20,8 @@ export interface PieceFact {
   maxZ: number;
   /** A solid shape in the build that this piece is made of, when known. */
   featureId: string;
+  /** The piece is a letter (or part of one): the letters of one word may be separate pieces. */
+  letters?: boolean;
 }
 
 export interface ThinSpot {
@@ -64,6 +66,12 @@ export const ISSUE_MESSAGES: Record<IssueKind, string> = {
   thin: 'A wall is very thin. Make it thicker.',
 };
 
+/** Separate pieces, where all the letters of one word count as one (a word is meant to be several pieces). */
+function separateGroups(pieces: PieceFact[]): number {
+  const groups = new Set(pieces.map((p, i) => (p.letters ? `word:${p.featureId}` : `piece:${i}`)));
+  return groups.size;
+}
+
 export function checkPrintable(a: PrintAnalysis, printer: PrinterPreset): PrintIssue[] {
   if (a.empty) return [{ kind: 'empty', featureId: '', message: ISSUE_MESSAGES.empty }];
   const issues: PrintIssue[] = [];
@@ -89,7 +97,7 @@ export function checkPrintable(a: PrintAnalysis, printer: PrinterPreset): PrintI
         featureId: floating[0]!.featureId,
         message: ISSUE_MESSAGES.floating,
       });
-    } else {
+    } else if (separateGroups(a.pieces) > 1) {
       issues.push({
         kind: 'pieces',
         featureId: a.pieces[1]!.featureId,

@@ -12,7 +12,7 @@ import {
   type BufferGeometry,
 } from 'three';
 import type { Feature } from '../model/featureTree';
-import { featureWidth } from '../model/geometry';
+import { textInkBox } from '../model/text';
 import { flatten } from '../model/outline';
 
 const SEGMENTS = 48;
@@ -41,8 +41,9 @@ export function proxyGeometry(f: Feature): BufferGeometry {
     }
     case 'text': {
       // A box around the word: tapping the gaps between letters still selects it.
-      const g = new BoxGeometry(featureWidth(f), f.size, f.thickness);
-      g.translate(p.x, p.y, p.z + f.thickness / 2);
+      const ink = textInkBox(f.text, f.size);
+      const g = new BoxGeometry(ink.halfWidth * 2, ink.maxY - ink.minY, f.thickness);
+      g.translate(p.x, p.y + (ink.minY + ink.maxY) / 2, p.z + f.thickness / 2);
       return g;
     }
     case 'outline': {

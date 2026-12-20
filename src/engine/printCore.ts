@@ -10,6 +10,7 @@ import { placeOnBed, prepareForPrint, faceOutwards, type TriMesh } from '../prin
 import type { PieceFact, PrintAnalysis, ThinSpot } from '../print/rules';
 import { MIN_WALL_MM, WALL_SLACK_MM } from '../print/rules';
 import type { BedVolume } from '../print/mesh';
+import { LETTER_STROKE_RATIO } from '../model/text';
 import { buildShape, describeKernelError, isEmpty } from './core';
 
 /** Coarser than the screen, much finer than a printer: only used for measuring. */
@@ -176,12 +177,21 @@ export function findThinWalls(
     found.set(owner, Math.min(found.get(owner) ?? Infinity, bestT));
   }
   // One stray sample is noise from the approximate mesh; two or more is a real thin spot.
-  return [...found]
-    .filter(([id]) => (counts.get(id) ?? 0) >= 2)
+  const textIds = new Set(tree.features.filter((f) => f.kind === 'text').map((f) => f.id));
+  const spots = [...found]
+    // The rounded corners of letters fool the ray method; letters are measured below.
+    .filter(([id]) => (counts.get(id) ?? 0) >= 2 && !textIds.has(id))
     .map(([featureId, thickness]) => ({
       featureId,
       thickness,
     }));
+  // Letters: a stroke is a fixed share of the letter height, and they stand up `thickness`.
+  for (const f of tree.features) {
+    if (f.kind !== 'text' || f.mode !== 'solid') continue;
+    const thickness = Math.min(LETTER_STROKE_RATIO * f.size, f.thickness);
+    if (thickness < limit) spots.push({ featureId: f.id, thickness });
+  }
+  return spots;
 }
 
 /** Measure a build for the printability check. Never throws. */
@@ -212,14 +222,12 @@ export function analyzeTree(tree: FeatureTree, bed: BedVolume): AnalyzeResult {
       const box = s.boundingBox;
       const [min, max] = box.bounds;
       box.delete();
-      pieces.push({
-        minZ: min[2],
-        maxZ: max[2],
-        featureId: featureForBox(tree, {
-          min: { x: min[0], y: min[1], z: min[2] },
-          max: { x: max[0], y: max[1], z: max[2] },
-        }),
+      const featureId = featureForBox(tree, {
+        min: { x: min[0], y: min[1], z: min[2] },
+        max: { x: max[0], y: max[1], z: max[2] },
       });
+      const letters = tree.features.some((f) => f.id === featureId && f.kind === 'text');
+      pieces.push({ minZ: min[2], maxZ: max[2], featureId, ...(letters ? { letters } : {}) });
       s.delete();
     }
     if (pieces.length === 0 && measureVolume(shape) > 0) {

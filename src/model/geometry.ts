@@ -6,7 +6,7 @@ import type { Feature, FeatureTree, Vec3 } from './featureTree';
 import { MM_PER_INCH, QUARTER_INCH_MM } from './units';
 import { MAX_SIZE_MM } from './validate';
 import { outlineBox, pointInOutline } from './outline';
-import { MAX_LETTER_MM, textWidthMm } from './text';
+import { MAX_LETTER_MM, textInkBox, textWidthMm } from './text';
 import type { Unit } from '../state/settings';
 
 export interface Box3 {
@@ -49,8 +49,10 @@ export function featureWidth(f: Feature): number {
 /** Half of the widest the shape gets (sideways). */
 function halfWidths(f: Feature): { x: number; y: number } {
   switch (f.kind) {
-    case 'text':
-      return { x: featureWidth(f) / 2, y: f.size / 2 };
+    case 'text': {
+      const ink = textInkBox(f.text, f.size);
+      return { x: ink.halfWidth, y: Math.max(Math.abs(ink.minY), Math.abs(ink.maxY)) };
+    }
     case 'outline': {
       const b = outlineBox(f.shape);
       return {
@@ -105,14 +107,17 @@ export function featureContains(f: Feature, pt: Vec3, eps = 0.05): boolean {
       const r = (f.bottomDiameter + (f.topDiameter - f.bottomDiameter) * t) / 2;
       return Math.hypot(dx, dy) <= r + eps;
     }
-    case 'text':
+    case 'text': {
       // The box around the word (the glyphs themselves are not tested).
+      const ink = textInkBox(f.text, f.size);
       return (
-        Math.abs(dx) <= featureWidth(f) / 2 + eps &&
-        Math.abs(dy) <= f.size / 2 + eps &&
+        Math.abs(dx) <= ink.halfWidth + eps &&
+        dy >= ink.minY - eps &&
+        dy <= ink.maxY + eps &&
         dz >= -eps &&
         dz <= f.thickness + eps
       );
+    }
     case 'outline':
       return dz >= -eps && dz <= f.height + eps && pointInOutline(f.shape, dx, dy, eps);
   }
