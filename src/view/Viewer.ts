@@ -366,6 +366,8 @@ export class Viewer {
 
   /** Where a model point is on screen, in CSS pixels from the view's top-left corner. */
   project(p: Vec3): { x: number; y: number; behind: boolean } {
+    // The camera may have moved since the last frame was drawn: use where it is now.
+    this.camera.updateMatrixWorld();
     const v = new Vector3(p.x, p.y, p.z).project(this.camera);
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
@@ -379,6 +381,7 @@ export class Viewer {
       ((clientX - r.left) / r.width) * 2 - 1,
       -((clientY - r.top) / r.height) * 2 + 1,
     );
+    this.camera.updateMatrixWorld();
     this.raycaster.setFromCamera(ndc, this.camera);
     const { origin, direction } = this.raycaster.ray;
     return {

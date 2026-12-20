@@ -56,25 +56,32 @@ export function TreePanel({
     return k;
   };
 
+  // The drag follows the pointer on the whole window: the bar's own element moves in the list
+  // while it is dragged, and some browsers drop pointer capture when that happens.
   const onDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-    drag.current = { key: `rollback-${Date.now()}`, k: bar };
+    const d = { key: `rollback-${Date.now()}`, k: bar };
+    drag.current = d;
     setDragging(true);
-  };
-  const onMove = (e: PointerEvent) => {
-    const d = drag.current;
-    if (!d) return;
-    const k = gapAt(e.clientY);
-    if (k !== d.k) {
-      d.k = k;
-      onRollback(k, d.key);
-    }
-  };
-  const onUp = () => {
-    drag.current = null;
-    setDragging(false);
+    const move = (ev: PointerEvent) => {
+      if (drag.current !== d) return;
+      const k = gapAt(ev.clientY);
+      if (k !== d.k) {
+        d.k = k;
+        onRollback(k, d.key);
+      }
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (drag.current === d) drag.current = null;
+      setDragging(false);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   };
   const onKey = (e: KeyboardEvent) => {
     let k: number;
@@ -102,9 +109,6 @@ export function TreePanel({
         aria-valuetext={bar === items.length ? 'Everything is built' : `Built up to step ${bar}`}
         data-testid="rollback-bar"
         onPointerDown={onDown}
-        onPointerMove={onMove}
-        onPointerUp={onUp}
-        onPointerCancel={onUp}
         onKeyDown={onKey}
       >
         <span class="rollback-line" />
