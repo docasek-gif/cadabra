@@ -2,7 +2,8 @@
 // not fully sized), its points, the sizes that are set, a "?" tag where a size is missing,
 // and the rubber band of whatever is being drawn. Drawn as SVG over the canvas, following
 // the camera.
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { facesOnPlane } from '../model/meshFaces';
 import {
   arcFromThree,
   arcGeom,
@@ -118,6 +119,26 @@ export function SketchOverlay({
   useViewerFrame(viewer);
   const proj = projector(viewer, sketch.plane);
   const pts = pointMap(sketch);
+
+  // Polish 1c: a sketch on a face shows that face, lightly filled (found again in the part
+  // as shown, by its stored plane; nothing is drawn if an earlier edit moved the face away).
+  const mesh = 'face' in sketch.on ? (viewer.currentModel?.mesh ?? null) : null;
+  const faceTris = useMemo(
+    () => (mesh ? facesOnPlane(mesh, sketch.plane) : []),
+    [mesh, sketch.plane],
+  );
+  let faceD = '';
+  if (mesh && faceTris.length > 0) {
+    const v = mesh.vertices;
+    for (let i = 0; i + 2 < faceTris.length; i += 3) {
+      const c = [faceTris[i]!, faceTris[i + 1]!, faceTris[i + 2]!].map((k) => {
+        const s = viewer.project({ x: v[k * 3]!, y: v[k * 3 + 1]!, z: v[k * 3 + 2]! });
+        return s.behind ? null : s;
+      });
+      if (c.some((q) => !q)) continue;
+      faceD += pathOf(c) + 'Z ';
+    }
+  }
   const selEntity = selection && 'entity' in selection ? selection.entity : null;
   const selPoint = selection && 'point' in selection ? selection.point : null;
 
@@ -246,6 +267,7 @@ export function SketchOverlay({
 
   return (
     <svg class="sketch-overlay" data-testid="sketch-overlay" aria-hidden="true">
+      {faceD && <path d={faceD} class="sk-face" data-testid="sketch-face" />}
       <path d={pathOf(ax)} class="sk-axis" />
       <path d={pathOf(ay)} class="sk-axis" />
       {sketch.entities.map((e) => {

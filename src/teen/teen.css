@@ -813,6 +813,32 @@
 .big-choice small {
   color: var(--tw-muted);
 }
+/* Polish 1c: plane choices when a sketch is started. */
+.plane-btns .big-choice > svg {
+  color: var(--tw-blue);
+  flex: none;
+}
+.big-choice[aria-pressed='true'] {
+  background: var(--tw-blue-soft);
+  border-color: var(--tw-blue);
+}
+.big-choice:disabled {
+  cursor: default;
+  background: #fff;
+  opacity: 0.55;
+}
+.where-chip.face {
+  border-color: var(--tw-blue);
+  color: var(--tw-blue);
+  font-weight: 600;
+}
+.sk-face {
+  fill: rgba(47, 111, 228, 0.14);
+  stroke: none;
+}
+.tree-sfx.sfx-plane {
+  color: var(--tw-muted);
+}
 .check-ok {
   color: #1f7a4a;
   font-weight: 600;

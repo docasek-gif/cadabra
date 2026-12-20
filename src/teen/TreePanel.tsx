@@ -3,6 +3,7 @@
 // features go in at the bar.
 import { useRef, useState } from 'preact/hooks';
 import type { FeatureTree } from '../model/featureTree';
+import { planeTag } from '../model/sketchPlanes';
 import { rollbackOf, teenItems } from '../model/teenTree';
 import type { TeenItem } from '../model/teenTypes';
 import { ItemIcon } from './TeenIcons';
@@ -142,6 +143,11 @@ export function TreePanel({
           <ItemIcon kind={item.kind} />
           <span class="tree-name">{item.name}</span>
           {sfx && <span class={`tree-sfx sfx-${sfx}`}>· {sfx}</span>}
+          {!sfx && item.kind === 'sketch' && (
+            <span class="tree-sfx sfx-plane" data-testid={`plane-tag-${item.id}`}>
+              · {planeTag(item.on)}
+            </span>
+          )}
           {isFailed && (
             <span class="tree-warn" aria-hidden="true">
               !
