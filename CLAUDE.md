@@ -166,15 +166,18 @@ main session instead).
 
 First download = everything the service worker precaches (gzip). Engine numbers from the `?dev` page (Chrome, this PC) and Node.
 
-| Milestone | First download | Home screen JS       | Build-screen JS                        | Engine start | Pencil cup build                  | Kernel memory                       |
-| --------- | -------------- | -------------------- | -------------------------------------- | ------------ | --------------------------------- | ----------------------------------- |
-| M2        | 7.3 MB         | 23.0 kB (9.4 kB gz)  | 570.5 kB (141.9 kB gz)                 | ~0.8 s       | ~140 ms cold, 15–26 ms warm       | 100 MB, flat                        |
-| M3        | 7.28 MB        | 23.0 kB (9.4 kB gz)  | 583.7 kB (146.4 kB gz)                 | 0.79 s       | 128–197 ms cold, 14–24 ms warm    | 100 MB, flat                        |
-| M4        | 7.24 MB        | 46.9 kB (18.0 kB gz) | 580 kB + 14 kB (144.7 + 5.1 kB gz)     | 0.69 s       | 11 ms warm (cold not re-measured) | 100 MB, flat                        |
-| M5        | 7.27 MB        | 48.0 kB (18.4 kB gz) | 581.5 kB + 20.7 kB (145.3 + 7.5 kB gz) | 0.65 s       | 92 ms cold                        | 100 MB, flat (also after 4 exports) |
+| Milestone | First download | Home screen JS       | Build-screen JS                         | Engine start                                              | Pencil cup build                  | Kernel memory                                        |
+| --------- | -------------- | -------------------- | --------------------------------------- | --------------------------------------------------------- | --------------------------------- | ---------------------------------------------------- |
+| M2        | 7.3 MB         | 23.0 kB (9.4 kB gz)  | 570.5 kB (141.9 kB gz)                  | ~0.8 s                                                    | ~140 ms cold, 15–26 ms warm       | 100 MB, flat                                         |
+| M3        | 7.28 MB        | 23.0 kB (9.4 kB gz)  | 583.7 kB (146.4 kB gz)                  | 0.79 s                                                    | 128–197 ms cold, 14–24 ms warm    | 100 MB, flat                                         |
+| M4        | 7.24 MB        | 46.9 kB (18.0 kB gz) | 580 kB + 14 kB (144.7 + 5.1 kB gz)      | 0.69 s                                                    | 11 ms warm (cold not re-measured) | 100 MB, flat                                         |
+| M5        | 7.27 MB        | 48.0 kB (18.4 kB gz) | 581.5 kB + 20.7 kB (145.3 + 7.5 kB gz)  | 0.65 s                                                    | 92 ms cold                        | 100 MB, flat (also after 4 exports)                  |
+| M6        | 7.31 MB        | 50.8 kB (19.4 kB gz) | 619.6 kB + 34.2 kB (158.1 + 12.0 kB gz) | 0.65 s (browser, not re-measured; Node 0.21 s incl. font) | 206 ms cold, 24 ms warm           | 104.9 MB, flat (100 builds with letters + a drawing) |
 
 Units: the "First download" figures for M4 and M5 are MiB (gzip); M2–M3 were probably measured the same way but that isn't recorded, so compare later milestones against M5 using the same method.
 M5 notes: first download is in MiB (M4: 7.24); measured the same way, M4's build is 7.62 MB decimal and M5's is 7.62 MB. Export of the pencil cup, from the click to the browser's download event (Chromium on this PC, engine running): STL 51–73 ms, 3MF 51–82 ms.
+
+M6 notes: first download in MiB (gzip, from `dist/sw.js`'s precache list: 26 files, 24.2 MB raw / 7.67 MB gzip decimal; M5 was 7.27 MiB, so +0.6%). Home screen JS +5.7% (the home screen still loads no Three.js, engine or font parser; an e2e test checks). Added font: Fredoka-Bold.ttf 35.5 kB (20.3 kB gzip) in the precache; the old woff2 (15.9 kB) is still there for the interface. Build times in Node with the real kernel: **5-letter word ("Hello", 1 in) 340 ms cold, ~175 ms warm; drawn shape (rectangle with one curved side) 9 ms cold, 4 ms warm**; pencil cup 206 ms cold on this run (M5: 92 ms; Node timing varies by run), 24 ms warm. Kernel memory: 100 builds of a word + a drawing, with the event loop turning between them: 104.9 MB before and after (back-to-back synchronous text builds grow ~2 MB each until the loop turns; see the Memory note above).
 
 M3 extra: a pencil cup with a full 100-step undo history is a 31 KB journal, 0.14 ms to write out.
 
@@ -192,11 +195,21 @@ M4: `m4-home.png`, `m4-workspace-hole-selected.png`, `m4-workspace-nothing-selec
 - The "Ready to print · Fits Bambu P1S · flat on the bed" badge is bottom-left like the mockup (green card, check icon); the shape chips move up above it while a badge is shown. The warning version is orange and shows the first problem.
 - The Print button is the mockup's blue Print button, now enabled. There is no mockup for the print sheet, the Printer section in Settings or the warnings; they reuse the existing cards, colors, Fredoka headings and 48+ px buttons.
 - Print sheet: a flat top-down drawing of the plate (not 3D); the pencil cup shows as a ring with a darker floor.
-- Still as before: no "Make it a hole" step card (M7), Letters and Draw locked (M6).
+- Still as before: no "Make it a hole" step card (M7), Letters and Draw are now unlocked (M6).
+
+M6 (`npm run screens`, 1194×834): `m6-draw-mid-drawing.png` (three sides and a curve drawn, shape not yet closed), `m6-draw-pulled-up.png` (closed, pulled up, ¾ in thick), `m6-workspace-drawn-shape.png` (the drawn shape in the workspace), `m6-workspace-letters.png` ("Cadabra" in pink, Ready to print), `m6-draw-crossing-message.png` (the friendly crossing-lines note). Differences from the "Draw and pull up" mockup:
+
+- The mockup is a dark header with step circles; ours uses the app's light page with blue step circles "1 Draw on the floor" / "2 Pull it up", the same Fredoka headings, rounded white cards, a dark size badge ("2 in") on the drawing board and "¾ in thick" on the 3D view, and the green "Shape closed! Now pull it up." note.
+- Tools are Line, Curve, Circle, Erase (icon + one word), −/+ and a big blue Done; "Start this step over" and Undo are in the top bar and a one-line tip is at the bottom. The mockup's tool row and tip text differ slightly in wording.
+- The pull-up view is a live 3D view with one top handle; the mockup's is a still picture. The 3D grid is plainer than the mockup's.
+- Before the shape is closed the right card shows "Getting ready…" (the engine is not started until there is a shape to show), not a picture.
+- The tray's Draw tile is a small drawing icon (a yellow dot appears while a drawing is waiting).
 
 ## Blocked
 
 (nothing)
+
+M6 flaky tests found and fixed (test-side only, no product bug): `letters-draw` reload tests polled `window.__cadabraWs` before the hook existed after a reload (helpers now wait for it) and did a second reload before the first build had settled (the M3 "two unsettled opens go Home" guard, working as designed; the test now waits for the build); `saving.spec` "a build that crashed the app twice" waited only 5 s after a reload in WebKit under load, once in about 20 full runs (now 20 s, same assertion).
 
 ## Commands
 
