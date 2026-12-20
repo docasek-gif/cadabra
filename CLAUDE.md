@@ -5,9 +5,21 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 ## Current milestone
 
-**Milestones 1–6: complete** (tags `m2-done` … `m6-done`; merged to `main` locally, NOT pushed). The real print on the P1S (M5's check) is still for the owner.
-**Milestone 7 (Lessons and teacher files): implemented on branch `milestone-7-lessons` by a `sonnet` subagent, awaiting the coordinator's verification** (merge to `main` + tag `m7-done` not done yet). Subagent's own gate: lint, typecheck, prettier, 366 unit tests, build green; e2e 6 full runs in a row, 128/128 each (about 90 s per run). Owner's check for M7 (needs the kids): see "What to try with the kids" in the hand-in report; the 8-year-old should reach "You did it!" in the Pencil cup lesson.
-Coordinator's gate re-runs: M4 — 139 unit, 5/5 e2e runs (68/68); M5 — 191 unit, 4/4 e2e runs (82/82); M6 — 307 unit, 5/5 e2e runs (110/110); lint, typecheck, prettier, build green each time.
+**Milestones 1–7 (kid mode v1): complete** (tags `m2-done` … `m7-done`; merged to `main` locally, NOT pushed).
+**Next: Milestone 8 (Teen mode: sketch and features)** on branch `milestone-8-teen-sketch`, built by an `opus` subagent.
+Coordinator's gate re-runs: M4 — 139 unit, 5/5 e2e runs (68/68); M5 — 191 unit, 4/4 e2e runs (82/82); M6 — 307 unit, 5/5 e2e runs (110/110); M7 — 366 unit, 5/5 e2e runs (128/128); lint, typecheck, prettier, build green each time.
+
+**Still for the owner (real-world checks Claude can't do):**
+
+1. M5: print the finished pencil cup (and a word in letters) on the P1S from the saved STL/3MF.
+2. M7 with the kids: the 8-year-old does lesson 1 · Pencil cup to "You did it!" (hardest: dragging the hole into the cup, then lifting it and making it tall). Watch where they hesitate, whether they use the picture or the sentence, and whether they find "Start this step over" and Skip.
+3. Draw is locked until the cup lesson is done (tap it, read the note); then try Wall hook.
+4. Leave a lesson half done, close the app, reopen: the Home card shows the progress.
+5. Fit a cap with a real marker and a ruler: does "a little bigger than what you measured" land?
+6. Grown-up: Settings > Make a teacher file, then open it with "Open"; also open `docs/teacher-files/name-tag.cadabra`.
+7. Try everything on the iPad (only Chromium and WebKit on Windows were tested).
+
+**Polish list (seen in review, not blocking):** the "You did it!"/step card can cover the top of tall models (the view isn't shifted for it); in the Wall hook lesson's drawing screen the card still says "Tap Draw"; a teacher-file build shows "Ready to print" mid-steps while lessons hide it; no "do this lesson again" for a finished lesson; build tiles on Home use a shape icon unrelated to the build (M4 note).
 M6 review: the first hand-in passed every test but its screenshot showed letters with no top faces (overlapping outlines in the font → open meshes, also in STL/3MF). Sent back once; fixed in the font with tests that fail on the old font. Lesson: always zoom into screenshots, tests can miss what a kid sees.
 The owner is away and asked Claude to work through the milestones alone, one branch per
 milestone, merging to `main` and tagging `mN-done` only when unit + Playwright tests and the
@@ -233,6 +245,7 @@ M6 (`npm run screens`, 1194×834): `m6-draw-mid-drawing.png` (three sides and a 
 - M7: the Wall hook lesson draws a flat hook-like shape and a ¼–½ in hole through its flat part (checked by "hole center inside the drawing and goes all the way through"), not a hook curve, because a check can't judge a hook's shape.
 - M7: in mm mode each +/− tap is 1 mm, so a lesson size such as "3 in" needs many taps (dragging the handle is the fast way); checks accept 1 mm short so it can be reached. Left as it is (mm mode is the grown-up's choice; inches are the default).
 - M7: Home JS grew from 50.8 to 61.4 kB (+21%; gzip 19.4 to 23.0 kB, +18%): the lesson cards, lesson list, light data helpers and the readers for guide and teacher data (they have to be in the saving code). First download is unchanged (+0.1%). Kept the steps, checks and teacher maker out of it.
+- M7 (coordinator): accepted the Home JS growth (+18% gzip, about 3.6 kB) rather than marking it Blocked: the owner's size rule is about the first download (unchanged, +0.1%), engine time and memory (unchanged); Home still loads no Three.js, engine or font.
 
 - Before the shape is closed the right card shows the empty floor grid and the hint "Close your shape to pull it up." (no spinner then; a spinner shows only if a closed shape is still being built).
 - The tray's Draw tile is a small drawing icon (a yellow dot appears while a drawing is waiting).
