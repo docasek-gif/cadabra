@@ -419,6 +419,65 @@ export class Viewer {
     return count;
   }
 
+  /**
+   * For tests: look straight down at the model alone and count the pixels it covers, with how
+   * many pixels one mm is at the model's top. A model with a missing top face shows holes here.
+   */
+  topDownPixels(): { pixels: number; pxPerMm: number } | null {
+    const b = this.model?.bounds;
+    if (!b) return null;
+    const hidden = [this.grid, this.ground, this.modelEdges, this.shapes].filter((o) => o !== null);
+    hidden.forEach((o) => (o.visible = false));
+    const saved = {
+      pos: this.camera.position.clone(),
+      quat: this.camera.quaternion.clone(),
+      up: this.camera.up.clone(),
+      near: this.camera.near,
+      far: this.camera.far,
+    };
+    const cx = (b.min[0] + b.max[0]) / 2;
+    const cy = (b.min[1] + b.max[1]) / 2;
+    const top = b.max[2];
+    const span = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], 10);
+    const distance = span * 2;
+    this.camera.up.set(0, 1, 0);
+    this.camera.position.set(cx, cy, top + distance);
+    this.camera.lookAt(cx, cy, top);
+    this.camera.near = 1;
+    this.camera.far = distance * 10;
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld(true);
+    this.renderNow();
+    const gl = this.renderer.getContext();
+    const w = gl.drawingBufferWidth;
+    const h = gl.drawingBufferHeight;
+    const px = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const a = this.project({ x: cx, y: cy, z: top });
+    const c = this.project({ x: cx + 10, y: cy, z: top });
+    const cssPerMm = Math.hypot(c.x - a.x, c.y - a.y) / 10;
+    const pxPerMm = (cssPerMm * w) / this.canvas.clientWidth;
+
+    this.camera.position.copy(saved.pos);
+    this.camera.up.copy(saved.up);
+    this.camera.quaternion.copy(saved.quat);
+    this.camera.near = saved.near;
+    this.camera.far = saved.far;
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld(true);
+    hidden.forEach((o) => (o.visible = true));
+    this.requestRender();
+
+    const bg = new Color(BACKGROUND);
+    const [br, bgG, bb] = [bg.r * 255, bg.g * 255, bg.b * 255];
+    let count = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      const d = Math.abs(px[i]! - br) + Math.abs(px[i + 1]! - bgG) + Math.abs(px[i + 2]! - bb);
+      if (d > 40) count++;
+    }
+    return { pixels: count, pxPerMm };
+  }
+
   dispose() {
     cancelAnimationFrame(this.frame);
     this.resize.disconnect();

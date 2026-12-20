@@ -11,7 +11,7 @@ export type OutlineProblem = 'open' | 'crossing' | 'tiny' | 'thin' | 'many' | 'b
 /** Child-safe messages (they are also used as engine error messages). */
 export const OUTLINE_MESSAGES: Record<OutlineProblem, string> = {
   open: "The shape isn't closed yet. Tap the first dot to close it.",
-  crossing: 'Your lines cross each other. Tap Undo and draw it so they don’t cross.',
+  crossing: 'Some lines in this drawing cross each other. Draw it again so they don’t cross.',
   tiny: 'That shape is too small. Draw it bigger.',
   thin: 'That shape is too thin. Make it wider.',
   many: 'That’s a lot of dots! Try fewer.',

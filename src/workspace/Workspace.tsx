@@ -55,6 +55,8 @@ declare global {
       /** Page coordinates of the middle of a shape, or null. */
       shapeCenter: (id: string) => { x: number; y: number } | null;
       countModelPixels: () => number;
+      /** Looking straight down: the pixels the model covers, and pixels per mm at its top. */
+      topDownPixels: () => { pixels: number; pxPerMm: number } | null;
       tree: () => FeatureTree;
       /** Which shapes are under a point of the page, nearest first. */
       pick: (x: number, y: number) => string[];
@@ -228,6 +230,7 @@ export default function Workspace({ editor, unit, printerId, onHome }: Props) {
         return { x: rect.left + p.x, y: rect.top + p.y };
       },
       countModelPixels: () => viewer?.countModelPixels() ?? 0,
+      topDownPixels: () => viewer?.topDownPixels() ?? null,
       tree: () => live.current.tree,
       pick: (x, y) => viewer?.pickAt(x, y).map((h) => h.id) ?? [],
       screenPoint: (x, y, z) => {

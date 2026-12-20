@@ -55,6 +55,7 @@ export const NOTES = {
   circleFirst: 'A circle is its own shape. Tap Start over to draw one.',
   circleTiny: OUTLINE_MESSAGES.tiny,
   offCanvas: 'Draw inside the box.',
+  crossing: 'That line would cross another one. Try a different spot.',
 } as const;
 
 const snapPt = (p: Pt, unit: Unit): Pt => [snapLength(p[0], unit), snapLength(p[1], unit)];
@@ -137,7 +138,7 @@ export function tapDraw(
     const next: Draft = { start: d.start, segs: [...d.segs, seg] };
     if (!draftCrosses(next)) return { tree: withDraft(tree, next) };
   }
-  return { tree, note: { text: OUTLINE_MESSAGES.crossing } };
+  return { tree, note: { text: NOTES.crossing } };
 }
 
 /** Turn the finished sides into a shape (or explain why not). The tree only changes on success. */

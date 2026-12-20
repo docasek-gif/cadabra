@@ -61,6 +61,30 @@ const draft = async (page: Page) => {
 const IN = 25.4;
 
 test.describe('letters', () => {
+  test('looking straight down, every letter is filled in (no missing top faces)', async ({
+    page,
+  }) => {
+    await newBuild(page);
+    await page.getByTestId('add-text').click();
+    await page.getByTestId('word-input').fill('Cadabra');
+    await expect.poll(async () => ((await features(page))[0] as TextFeature).text).toBe('Cadabra');
+    // Wait for the model of THIS word (the first one, "Hi", is smaller).
+    await expect.poll(() => volume(page), { timeout: 90_000 }).toBeGreaterThan(9000);
+    await hookReady(page);
+    await page.waitForTimeout(300);
+    const r = await page.evaluate(() => {
+      const ws = window.__cadabraWs!;
+      const m = ws.snapshot().model!;
+      return { ...ws.topDownPixels()!, volume: m.volume };
+    });
+    const thickness = ((await features(page))[0] as TextFeature).thickness;
+    const footprintMm2 = r.volume / thickness; // what the tops of the letters add up to
+    const seenMm2 = r.pixels / (r.pxPerMm * r.pxPerMm);
+    // The tops fill the footprint (a little extra shows at the sides because of perspective).
+    expect(seenMm2).toBeGreaterThan(footprintMm2 * 0.9);
+    expect(seenMm2).toBeLessThan(footprintMm2 * 1.25);
+  });
+
   test('type a word, resize, color, undo/redo, reload', async ({ page }) => {
     await newBuild(page);
     await page.getByTestId('add-text').click();
@@ -243,7 +267,7 @@ test.describe('draw and pull up', () => {
     await expect(page.getByTestId('draw-note')).toHaveCount(0);
     // This side would cross the first one.
     await tap(page, -40, 40);
-    await expect(page.getByTestId('draw-note')).toContainText('cross each other');
+    await expect(page.getByTestId('draw-note')).toContainText('would cross another one');
     expect((await draft(page))!.segs).toHaveLength(2); // the crossing side was not added
     expect(await features(page)).toHaveLength(0);
     // Drawing goes on from where it was.

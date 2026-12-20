@@ -1528,3 +1528,8 @@ button:focus-visible {
 .draw-preview .handle-label {
   display: none;
 }
+
+/* Before a shape is closed there is nothing to wait for: show only the hint, not a spinner. */
+.draw-preview.no-shape .view-message[role='status'] {
+  display: none;
+}

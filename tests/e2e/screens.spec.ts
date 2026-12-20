@@ -221,7 +221,7 @@ test('M6 drawing screen, crossing lines message', async ({ page }) => {
   await tapMm(page, 38.1, 38.1);
   await tapMm(page, 38.1, -38.1);
   await tapMm(page, -38.1, 38.1);
-  await expect(page.getByTestId('draw-note')).toContainText('cross each other');
+  await expect(page.getByTestId('draw-note')).toContainText('would cross another one');
   await page.mouse.move(5, 5);
   await page.screenshot(shot('m6-draw-crossing-message'));
 });

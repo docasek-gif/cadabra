@@ -512,7 +512,7 @@ export function DrawMode({
           <h2>
             <span class="step-num">2</span> Pull it up
           </h2>
-          <div class="draw-board ws-stage draw-preview">
+          <div class={`draw-board ws-stage draw-preview${outline ? '' : ' no-shape'}`}>
             <ModelView
               snapshot={engine}
               unit={unit}
