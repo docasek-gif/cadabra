@@ -11,6 +11,7 @@ import { StepCard } from '../lessons/StepCard';
 import type { Guide } from '../lessons/types';
 import { PALETTE } from '../model/colors';
 import type { FeatureTree } from '../model/featureTree';
+import { hasContent } from '../model/teenTree';
 import { featureHeight, stepRow, type SizeKey } from '../model/geometry';
 import type { EditorSnapshot, ProjectEditor } from '../project/editor';
 import { closeBuild } from '../project/launch';
@@ -150,7 +151,7 @@ export default function Workspace({
 
   // Printability check: measured by the engine a moment after the last change.
   useEffect(() => {
-    if (tree.features.length === 0) {
+    if (!hasContent(tree)) {
       setCheck({ status: 'done', analysis: EMPTY_ANALYSIS, preview: null });
       return;
     }
@@ -261,7 +262,7 @@ export default function Workspace({
   const shown =
     engine.status === 'error' ||
     (engine.status === 'ready' && (engine.model !== null || engine.errors.length > 0)) ||
-    (engine.status === 'ready' && tree.features.length === 0);
+    (engine.status === 'ready' && !hasContent(tree));
   useEffect(() => {
     if (shown && !settled.current) {
       settled.current = true;
@@ -579,7 +580,7 @@ export default function Workspace({
             </button>
           )}
 
-          {tree.features.length === 0 && !guide && engine.status !== 'loading' && (
+          {!hasContent(tree) && !guide && engine.status !== 'loading' && (
             <p class="empty-hint">Tap a shape on the left to start!</p>
           )}
 

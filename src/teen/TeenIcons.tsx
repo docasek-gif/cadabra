@@ -1,0 +1,131 @@
+// Thin line icons for teen mode's CAD tools (calmer than the kid icons).
+import type { ComponentChildren } from 'preact';
+
+interface P {
+  size?: number;
+}
+
+function Svg({ size = 26, children }: P & { children: ComponentChildren }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      {children}
+    </svg>
+  );
+}
+
+export const SelectIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M6 3l12 8-5.5 1.5L15 19l-2.5 1.2-2.6-6.4L6 17z" />
+  </Svg>
+);
+export const LineIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M5 19L19 5" />
+    <circle cx="5" cy="19" r="1.6" fill="currentColor" />
+    <circle cx="19" cy="5" r="1.6" fill="currentColor" />
+  </Svg>
+);
+export const RectIcon = (p: P) => (
+  <Svg {...p}>
+    <rect x="4" y="6" width="16" height="12" rx="0.5" />
+  </Svg>
+);
+export const CircleIcon = (p: P) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="8" />
+  </Svg>
+);
+export const ArcIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 17a9 9 0 0 1 16 0" />
+  </Svg>
+);
+export const DimIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 8v8M20 8v8M4 12h16M7 9.5L4 12l3 2.5M17 9.5l3 2.5-3 2.5" />
+  </Svg>
+);
+export const TrimIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M5 5l14 14M19 5L5 19" />
+  </Svg>
+);
+export const SketchIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 17l6 3 12-6-6-3z" />
+    <path d="M8 13l7-7 2 2-7 7-3 1z" />
+  </Svg>
+);
+export const ExtrudeIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 15l8 4 8-4-8-4z" />
+    <path d="M4 15V9l8-4 8 4v6" />
+    <path d="M12 11V3M9.5 5.5L12 3l2.5 2.5" />
+  </Svg>
+);
+export const CutIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 10l9-4 9 4v7l-9 4-9-4z" />
+    <ellipse cx="12" cy="10" rx="3.5" ry="1.6" stroke-dasharray="2 1.6" />
+    <path d="M12 3v5" />
+  </Svg>
+);
+export const RevolveIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 3v18" stroke-dasharray="2 2" />
+    <path d="M5 9a7 3 0 1 0 14 0" />
+    <path d="M17 6.5L19 9l-2.8 1" />
+  </Svg>
+);
+export const PlaneIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 15l7-8h11l-7 8z" />
+  </Svg>
+);
+export const KidShapesIcon = (p: P) => (
+  <Svg {...p}>
+    <rect x="3" y="11" width="8" height="8" />
+    <circle cx="16.5" cy="8" r="4" />
+  </Svg>
+);
+export const KeysIcon = (p: P) => (
+  <Svg {...p}>
+    <rect x="2.5" y="6" width="19" height="12" rx="2" />
+    <path d="M6 10h1M9.5 10h1M13 10h1M16.5 10h1M7 14h10" />
+  </Svg>
+);
+export const FitIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+  </Svg>
+);
+export const OffIcon = (p: P) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="8" />
+    <path d="M6.5 17.5l11-11" />
+  </Svg>
+);
+export const ExportIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14" />
+  </Svg>
+);
+
+/** The tree icon for an item. */
+export function ItemIcon({ kind, size = 20 }: { kind: string; size?: number }) {
+  if (kind === 'sketch') return <SketchIcon size={size} />;
+  if (kind === 'extrude') return <ExtrudeIcon size={size} />;
+  if (kind === 'cut') return <CutIcon size={size} />;
+  if (kind === 'revolve') return <RevolveIcon size={size} />;
+  return <PlaneIcon size={size} />;
+}

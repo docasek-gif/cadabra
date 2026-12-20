@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { EngineSnapshot } from '../engine/client';
 import type { FeatureTree } from '../model/featureTree';
 import type { Unit } from '../state/settings';
-import { Viewer } from './Viewer';
+import { Viewer, type ViewerTheme } from './Viewer';
 
 interface Props {
   snapshot: EngineSnapshot;
@@ -14,9 +14,19 @@ interface Props {
   /** The workspace passes the current tree: shapes get their own colors, picking and outlines. */
   tree?: FeatureTree;
   selectedId?: string | null;
+  /** Teen mode: calmer colors, and the screen shows build problems itself. */
+  theme?: ViewerTheme;
 }
 
-export function ModelView({ snapshot, unit, onRetry, onViewer, tree, selectedId }: Props) {
+export function ModelView({
+  snapshot,
+  unit,
+  onRetry,
+  onViewer,
+  tree,
+  selectedId,
+  theme = 'kid',
+}: Props) {
   const host = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer | null>(null);
   const [no3d, setNo3d] = useState(false);
@@ -24,7 +34,7 @@ export function ModelView({ snapshot, unit, onRetry, onViewer, tree, selectedId 
   useEffect(() => {
     if (!host.current) return;
     try {
-      viewer.current = new Viewer(host.current, unit);
+      viewer.current = new Viewer(host.current, unit, theme);
     } catch {
       setNo3d(true); // no WebGL on this device
       return;
@@ -79,7 +89,7 @@ export function ModelView({ snapshot, unit, onRetry, onViewer, tree, selectedId 
         </div>
       )}
 
-      {firstError && status !== 'error' && (
+      {firstError && status !== 'error' && theme === 'kid' && (
         <div class="view-error" role="alert" data-testid="build-error">
           {firstError.message}
         </div>
