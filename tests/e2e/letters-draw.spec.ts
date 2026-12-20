@@ -336,6 +336,8 @@ test.describe('draw and pull up', () => {
     await page.getByTestId('pull-plus').click();
     await page.getByTestId('draw-done').click();
     await expect(page.getByTestId('workspace')).toBeVisible();
+    // (Same as above: let the build show before reloading again.)
+    await expect.poll(() => volume(page), { timeout: 90_000 }).toBeGreaterThan(0);
     await page.reload();
     await expect(page.getByTestId('workspace')).toBeVisible();
     expect(await features(page)).toHaveLength(1);
