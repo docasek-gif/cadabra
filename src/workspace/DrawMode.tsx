@@ -71,8 +71,10 @@ interface Props {
 }
 
 type Drag =
-  | { kind: 'node'; index: number; key: string }
-  | { kind: 'via'; index: number; key: string }
+  // Pressing a dot: dragging it moves it; a quick tap on it is a tap on the drawing
+  // (tapping the first dot closes the shape).
+  | { kind: 'node'; index: number; key: string; x: number; y: number; moved: boolean }
+  | { kind: 'via'; index: number; key: string; x: number; y: number; moved: boolean }
   | { kind: 'circle'; center: Pt; edge: Pt }
   | { kind: 'tap'; x: number; y: number };
 
@@ -209,7 +211,14 @@ export function DrawMode({
       return;
     }
     if (hit) {
-      setDrag({ kind: hit.kind, index: hit.index, key: `draw-drag-${++dragCounter}` });
+      setDrag({
+        kind: hit.kind,
+        index: hit.index,
+        key: `draw-drag-${++dragCounter}`,
+        x: e.clientX,
+        y: e.clientY,
+        moved: false,
+      });
       return;
     }
     if (live.current.tool === 'circle') {
@@ -225,6 +234,13 @@ export function DrawMode({
     if (!d) {
       if (e.pointerType === 'mouse') setHover(pt);
       return;
+    }
+    if (d.kind === 'node' || d.kind === 'via') {
+      if (!d.moved) {
+        if (Math.hypot(e.clientX - d.x, e.clientY - d.y) <= TAP_SLOP_PX) return;
+        setDrag({ ...d, moved: true });
+        dragRef.current = { ...d, moved: true };
+      }
     }
     if (d.kind === 'node') {
       change(moveNode(live.current.tree, d.index, pt, live.current.unit), d.key);
@@ -244,6 +260,12 @@ export function DrawMode({
     if (d.kind === 'circle') {
       track('draw: circle');
       apply(addCircle(t, d.center, pt, u));
+    } else if (d.kind === 'node' || d.kind === 'via') {
+      if (d.moved || d.kind === 'via') return; // it was a drag (or a tap on a bend dot)
+      if (tl === 'line' || tl === 'curve') {
+        track(`draw: ${tl} dot`);
+        apply(tapDraw(t, pt, tl, u, CLOSE_PX / pxPerMm));
+      }
     } else if (d.kind === 'tap') {
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > TAP_SLOP_PX) return;
       if (Math.abs(pt[0]) > HALF || Math.abs(pt[1]) > HALF) {

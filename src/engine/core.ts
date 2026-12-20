@@ -110,6 +110,8 @@ function makeLetters(f: Extract<Feature, { kind: 'text' }>): Shape3D {
     startX: width / 2,
     startY: -capMm / 2,
   });
+  // replicad frees the pieces it makes for the letters by itself once the browser's
+  // garbage collector runs (it needs a moment between builds; the worker has one).
   return blueprints.sketchOnPlane('XY').extrude(f.thickness) as Shape3D;
 }
 

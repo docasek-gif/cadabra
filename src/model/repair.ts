@@ -9,6 +9,11 @@ import { isGoodDraft } from './outlineBasics';
 
 export const MAX_SHAPE_NAME = 30;
 
+function stripControls(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
+}
+
 /** Fixes the tree in place (call it on a copy you own) and returns it. */
 export function repairTree<T extends FeatureTree>(tree: T): T {
   // A drawing in progress that is damaged is dropped (it was never a real shape yet).
@@ -18,9 +23,7 @@ export function repairTree<T extends FeatureTree>(tree: T): T {
     // Letters: a word that isn't text becomes "Hi". (Characters the font lacks are reported
     // by the engine's check, which knows the font; the child can retype the word.)
     if (f.kind === 'text') {
-      // eslint-disable-next-line no-control-regex
-      const word =
-        typeof f.text === 'string' ? f.text.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim() : '';
+      const word = typeof f.text === 'string' ? stripControls(f.text) : '';
       f.text = word.slice(0, 40) || DEFAULT_TEXT;
     }
     if ('name' in f) {

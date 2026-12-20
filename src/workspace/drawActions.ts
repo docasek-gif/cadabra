@@ -66,12 +66,12 @@ function withDraft(tree: FeatureTree, draft: Draft | null): FeatureTree {
 }
 
 /** Where a new curve's middle dot starts: a gentle bulge to the left of the way you're going. */
-export function defaultVia(a: Pt, b: Pt, unit: Unit): Pt {
+export function defaultVia(a: Pt, b: Pt, unit: Unit, side: 1 | -1 = 1): Pt {
   const mid: Pt = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   const len = dist(a, b);
   if (len === 0) return mid;
-  const nx = -(b[1] - a[1]) / len;
-  const ny = (b[0] - a[0]) / len;
+  const nx = (-(b[1] - a[1]) / len) * side;
+  const ny = ((b[0] - a[0]) / len) * side;
   const bulge = len * 0.3;
   const raw: Pt = [mid[0] + nx * bulge, mid[1] + ny * bulge];
   const snapped = snapPt(raw, unit);
@@ -109,24 +109,35 @@ export function tapDraw(
   const nearStart = dist(rawPt, d.start) <= closeRadius || dist(pt, d.start) <= SAME_POINT_MM;
 
   if (nearStart && d.segs.length >= 1) {
-    const seg: Seg =
-      tool === 'curve'
-        ? { t: 'curve', to: d.start, via: defaultVia(last, d.start, unit) }
-        : { t: 'line', to: d.start };
-    return closeDraft(tree, [...d.segs, seg]);
+    if (tool === 'line') return closeDraft(tree, [...d.segs, { t: 'line', to: d.start }]);
+    // A curve bends to the left of the way you are going; if that makes a mess, try the other way.
+    let refused: DrawResult | null = null;
+    for (const side of [1, -1] as const) {
+      const seg: Seg = { t: 'curve', to: d.start, via: defaultVia(last, d.start, unit, side) };
+      const r = closeDraft(tree, [...d.segs, seg]);
+      if (r.created) return r;
+      refused ??= r;
+    }
+    return refused!;
   }
   if (dist(pt, last) <= SAME_POINT_MM || nodes.some((n) => dist(n, pt) <= SAME_POINT_MM)) {
     return { tree, note: { text: NOTES.samePoint } };
   }
   if (d.segs.length >= MAX_SEGMENTS - 1) return { tree, note: { text: NOTES.tooMany } };
 
-  const seg: Seg =
+  const tries: Seg[] =
     tool === 'curve'
-      ? { t: 'curve', to: pt, via: defaultVia(last, pt, unit) }
-      : { t: 'line', to: pt };
-  const next: Draft = { start: d.start, segs: [...d.segs, seg] };
-  if (draftCrosses(next)) return { tree, note: { text: OUTLINE_MESSAGES.crossing } };
-  return { tree: withDraft(tree, next) };
+      ? [1, -1].map((side) => ({
+          t: 'curve' as const,
+          to: pt,
+          via: defaultVia(last, pt, unit, side as 1 | -1),
+        }))
+      : [{ t: 'line', to: pt }];
+  for (const seg of tries) {
+    const next: Draft = { start: d.start, segs: [...d.segs, seg] };
+    if (!draftCrosses(next)) return { tree: withDraft(tree, next) };
+  }
+  return { tree, note: { text: OUTLINE_MESSAGES.crossing } };
 }
 
 /** Turn the finished sides into a shape (or explain why not). The tree only changes on success. */
