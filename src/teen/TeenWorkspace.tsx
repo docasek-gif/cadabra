@@ -2,7 +2,7 @@
 // revolve) in an editable feature tree with a rollback bar. Like the kid workspace, every
 // change goes through the ProjectEditor (undo, autosave, crash recovery), and the engine
 // keeps showing the last model that built.
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { EngineClient, type EngineSnapshot } from '../engine/client';
 import { track } from '../log/breadcrumbs';
 import { newId, type FeatureTree } from '../model/featureTree';
@@ -294,7 +294,9 @@ export default function TeenWorkspace({
     editor.change(replaceItem(editor.tree, sk), mergeKey);
   };
 
-  useEffect(() => {
+  // Layout effects: the tools must be ready the moment the screen shows the sketch (a plain
+  // effect waits for the next frame, and a quick click could land on the old tools).
+  useLayoutEffect(() => {
     if (!viewer || mode.kind !== 'sketch') return;
     const id = mode.id;
     const it = new SketchInteraction({
@@ -335,7 +337,7 @@ export default function TeenWorkspace({
     viewer.lookFrom({ x: p.n[0], y: p.n[1], z: p.n[2] }, { x: y[0], y: y[1], z: y[2] });
   };
   const sketchIdOpen = mode.kind === 'sketch' ? mode.id : null;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const sk = sketchIdOpen && findSketch(editor.tree, sketchIdOpen);
     if (sk) lookAtSketch(sk);
   }, [sketchIdOpen, viewer]);
@@ -458,9 +460,9 @@ export default function TeenWorkspace({
   };
 
   // Picking a plane: a base plane from the panel, or a flat face of the part in the view.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!viewer || mode.kind !== 'pick') return;
-    viewer.pointerDownHook = (e) => {
+    const hook = (e: PointerEvent) => {
       if (e.button !== 0) return false;
       const hit = viewer.pickModel(e.clientX, e.clientY);
       const model = viewer.currentModel;
@@ -474,8 +476,10 @@ export default function TeenWorkspace({
       startSketchOn(plane, { face: faceSide(face.normal) });
       return true;
     };
+    viewer.pointerDownHook = hook;
     return () => {
-      viewer.pointerDownHook = null;
+      // Only take away our own hook (the sketch tools may have set theirs already).
+      if (viewer.pointerDownHook === hook) viewer.pointerDownHook = null;
     };
   }, [viewer, mode.kind]);
 

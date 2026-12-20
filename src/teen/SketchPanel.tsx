@@ -1,6 +1,6 @@
 // The right panel while a sketch is open: what is still missing, the sizes of what is picked
 // (type a number, press Enter), and every size the sketch has.
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { NewDim } from '../model/sketchEdit';
 import type { SketchStatus } from '../model/sketchSolve';
 import type { SketchItem } from '../model/teenTypes';
@@ -42,11 +42,17 @@ function SizeRow({
   const [text, setText] = useState(shown);
   const [bad, setBad] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  // When the sketch changes the value (another size moved it), show the new value. Only on a
+  // real change, so what the teen is typing is never overwritten.
+  const lastShown = useRef(`${shown}|${row.state}`);
   useEffect(() => {
+    const now = `${shown}|${row.state}`;
+    if (now === lastShown.current) return;
+    lastShown.current = now;
     setText(shown);
     setBad(false);
   }, [shown, row.state]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (autoFocus) {
       input.current?.focus();
       input.current?.select();
@@ -56,10 +62,11 @@ function SizeRow({
     const mm = parseLength(text, unit);
     if (mm === null || !(mm > 0)) {
       setBad(true);
-      return;
+      return false;
     }
     setBad(false);
     onSet(mm / row.factor);
+    return true;
   };
   const fixed = row.state === 'fixed';
   return (
@@ -79,7 +86,8 @@ function SizeRow({
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
-                apply();
+                // Done typing: give the keys back to the tools (L, R, C, D…).
+                if (apply()) e.currentTarget.blur();
               } else if (e.key === 'Escape') {
                 e.currentTarget.blur();
               }

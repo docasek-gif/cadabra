@@ -88,14 +88,15 @@ export class SketchInteraction {
     canvas.addEventListener('pointerleave', leave);
     canvas.addEventListener('dblclick', dbl);
     canvas.addEventListener('contextmenu', ctx);
-    cb.viewer.pointerDownHook = (e) => this.onDown(e);
+    const hook = (e: PointerEvent) => this.onDown(e);
+    cb.viewer.pointerDownHook = hook;
     this.off = () => {
       canvas.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       canvas.removeEventListener('pointerleave', leave);
       canvas.removeEventListener('dblclick', dbl);
       canvas.removeEventListener('contextmenu', ctx);
-      if (cb.viewer.pointerDownHook) cb.viewer.pointerDownHook = null;
+      if (cb.viewer.pointerDownHook === hook) cb.viewer.pointerDownHook = null;
     };
   }
 

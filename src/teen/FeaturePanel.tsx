@@ -1,6 +1,6 @@
 // The right panel for a feature: a new one (Cancel / OK) or one picked in the tree (its
 // numbers change the part right away while the panel is open; OK keeps them).
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { FeatureTree } from '../model/featureTree';
 import { sketchesBefore, teenItems } from '../model/teenTree';
 import {
@@ -60,7 +60,16 @@ function LengthField({
   const shown = formatPlain(mm, unit);
   const [text, setText] = useState(shown);
   const [bad, setBad] = useState(false);
-  useEffect(() => setText(shown), [shown]);
+  // Follow outside changes (units, undo) without overwriting what is being typed.
+  const lastShown = useRef(shown);
+  useEffect(() => {
+    if (shown === lastShown.current) return;
+    lastShown.current = shown;
+    setText((t) => {
+      const v = parseLength(t, unit);
+      return v !== null && Math.abs(v - mm) < 1e-6 ? t : shown;
+    });
+  }, [shown]);
   return (
     <label class="field">
       <span>
