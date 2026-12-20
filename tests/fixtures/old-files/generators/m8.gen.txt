@@ -1,0 +1,25 @@
+// @vitest-environment node
+import { beforeAll, it } from "vitest";
+import { writeFileSync } from "node:fs";
+import { buildTree } from "../../src/engine/core";
+import { newProject, projectToFile } from "../../src/project/project";
+import { box, text, outline } from "../../src/model/featureTree";
+import { insertItem } from "../../src/model/teenTree";
+import { pencilCup } from "../../src/model/samples";
+import { startEngineForTests } from "../helpers/engineSetup";
+import { blockWithHole, circleSketch, cut, extrude } from "../helpers/teen";
+beforeAll(startEngineForTests, 60000);
+it("writes the m8 file", () => {
+  const cup = pencilCup();
+  const word = text({ name: "Word", text: "Hi", color: "pink", position: { x: 0, y: -80, z: 0 } });
+  const shape = outline({ name: "Hook", color: "blue", position: { x: 120, y: 0, z: 0 }, height: 12.7,
+    shape: { type: "path", start: [-20, -10], segs: [{ t: "line", to: [20, -10] }, { t: "curve", to: [20, 10], via: [30, 0] }, { t: "line", to: [-20, 10] }, { t: "line", to: [-20, -10] }] } });
+  const block = blockWithHole();
+  const kid = { ...block, features: [...cup.features, word, shape] };
+  const earlier = { ...block, features: [...cup.features], teen: block.teen!.slice(0, 2), rollback: 2 };
+  const p = { ...newProject({ name: "Old m8 build (teen part + kid shapes)", tree: kid, now: 1700000400000 }), past: [{ version: 1 as const, features: [] }, earlier], rev: 7 };
+  const r = buildTree(kid);
+  if (!r.ok) throw new Error("build failed " + JSON.stringify(r));
+  writeFileSync("C:/CADabra/tests/fixtures/old-files/m8.cadabra", projectToFile(p));
+  writeFileSync("C:/CADabra/tests/fixtures/old-files/m8.meta.json", JSON.stringify({ tag: "m8-done", volume: r.model.volume, features: kid.features.length, teenItems: kid.teen!.length, undoSteps: p.past.length }, null, 1));
+});

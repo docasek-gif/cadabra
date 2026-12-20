@@ -1,0 +1,129 @@
+{
+ "app": "Cadabra",
+ "format": 1,
+ "savedWith": "0.1.0",
+ "name": "Old m5 build (print-ready)",
+ "createdAt": 1700000100000,
+ "updatedAt": 1700000100000,
+ "rev": 5,
+ "tree": {
+  "version": 1,
+  "features": [
+   {
+    "id": "fmxw5tk7f1nx6d",
+    "name": "Cup",
+    "mode": "solid",
+    "position": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "kind": "cylinder",
+    "diameter": 76.19999999999999,
+    "height": 101.6,
+    "color": "blue"
+   },
+   {
+    "id": "fmxw5tk7f2h7wq",
+    "name": "Inside",
+    "mode": "hole",
+    "position": {
+     "x": 0,
+     "y": 0,
+     "z": 6.35
+    },
+    "kind": "cylinder",
+    "diameter": 63.5,
+    "height": 101.6
+   },
+   {
+    "id": "fmxw5tk7f3oefi",
+    "name": "Floating ball",
+    "color": "pink",
+    "mode": "solid",
+    "position": {
+     "x": 150,
+     "y": 0,
+     "z": 40
+    },
+    "kind": "sphere",
+    "diameter": 20
+   },
+   {
+    "id": "fmxw5tk7f4ez2h",
+    "name": "Plate",
+    "color": "orange",
+    "mode": "solid",
+    "position": {
+     "x": 0,
+     "y": 120,
+     "z": 0
+    },
+    "kind": "box",
+    "size": {
+     "x": 60,
+     "y": 40,
+     "z": 5
+    }
+   }
+  ]
+ },
+ "past": [
+  {
+   "version": 1,
+   "features": []
+  },
+  {
+   "version": 1,
+   "features": [
+    {
+     "id": "fmxw5tk7f1nx6d",
+     "name": "Cup",
+     "mode": "solid",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "kind": "cylinder",
+     "diameter": 76.19999999999999,
+     "height": 101.6,
+     "color": "blue"
+    }
+   ]
+  },
+  {
+   "version": 1,
+   "features": [
+    {
+     "id": "fmxw5tk7f1nx6d",
+     "name": "Cup",
+     "mode": "solid",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "kind": "cylinder",
+     "diameter": 76.19999999999999,
+     "height": 101.6,
+     "color": "blue"
+    },
+    {
+     "id": "fmxw5tk7f2h7wq",
+     "name": "Inside",
+     "mode": "hole",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 6.35
+     },
+     "kind": "cylinder",
+     "diameter": 63.5,
+     "height": 101.6
+    }
+   ]
+  }
+ ],
+ "future": []
+}

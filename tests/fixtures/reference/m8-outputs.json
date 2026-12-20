@@ -1,0 +1,57 @@
+{
+  "pencil-cup": {
+    "volume": 161684.02273652266,
+    "stl": "b560d4a5d5f7fe11eb996ebf25ae972e9d855e7003b65984cfe14f78300f4b0b",
+    "threeMf": "6548d5082670181bb38eeb31955f34f9e4353a2e00dabd41fed7c8e6ac5d5ac4"
+  },
+  "shapes": {
+    "volume": 67524.14822160859,
+    "stl": "2c664249fb5321e645d42cb5515ae5b6451bad66bb7b360ddbcebced66fcec3c",
+    "threeMf": "ad9a0f6223df89e96d0cb5cf00a12ce85b5e5e2be9e0f7a18360f0c53859a94e"
+  },
+  "word": {
+    "volume": 12461.584622534687,
+    "stl": "0a243e5f25fa5f8f0b80a7352adb36b9e953108c482142980c89b119af0beaee",
+    "threeMf": "8f81dc349500c62f2a8ac4ebfdafd657c669d7ccbdf6dd765168fcd1358f43da"
+  },
+  "drawn": {
+    "volume": 15774.026071964961,
+    "stl": "f09c3099e5d693d6b39721be26bf76cb462cf4c95464540ab7ba3c64e15b812f",
+    "threeMf": "a876fb688e853f9bd50418107e9d422ee827472c0a73af6c52f2c94dd288b0b0"
+  },
+  "teen-block-with-hole": {
+    "volume": 11214.601836602551,
+    "stl": "a524c91a85ae4d13e857004fb96cab3da2d0ad8ebe3460aca90517a01f07ecd7",
+    "threeMf": "65f76c1cfd771f1e2d74f56190fbcc7ab05b0b827387e3fcfbf9ad57526cfd16"
+  },
+  "old-file-m3": {
+    "volume": 96558.75372076684,
+    "stl": "50f5c4eeda6c66745277663733b4452f358250fa9f3d96f522644ca75280d40a",
+    "threeMf": "54922dcb2d5a2d8a03052afe5c13eb40b863e0cd2496a61371b95d8bbe4597c6"
+  },
+  "old-file-m4": {
+    "volume": 96558.75372076684,
+    "stl": "50f5c4eeda6c66745277663733b4452f358250fa9f3d96f522644ca75280d40a",
+    "threeMf": "54922dcb2d5a2d8a03052afe5c13eb40b863e0cd2496a61371b95d8bbe4597c6"
+  },
+  "old-file-m5": {
+    "volume": 177872.812941309,
+    "stl": "ce12d47325729d101ddf103bd74a96488cfedcbbddf9158d88c70513f1af471c",
+    "threeMf": "02018dbabe2df15384a2214804ff9dedc431bf9faa20130c5754c8ae6bf61b5f"
+  },
+  "old-file-m6": {
+    "volume": 186666.10480001447,
+    "stl": "5c97570a731893c1595da71ab3dc298aab160417c58752e98a166f4089402446",
+    "threeMf": "821982e8b71296ead45a3508aa740f84c9410ab3cb5fd625dcde5c4480debaa0"
+  },
+  "old-file-m7": {
+    "volume": 177175.39046643398,
+    "stl": "fa944eac9b4c8df8238d2dd6203c50f842fda5ece9866b87a098bff937b339d9",
+    "threeMf": "db194023010ed2d1e46f3886d77fd2f358dc9a46c5fc9dc20b576c0f3ff69890"
+  },
+  "old-file-m8": {
+    "volume": 178573.68563460742,
+    "stl": "ebfbba82c96e44087afa6525fac38422ecde3d5176d3b119f4aaca71c9a57083",
+    "threeMf": "62efe7a667803fed7014ac72c2d36e192673374d675d2dbe9184ed812e38afd2"
+  }
+}

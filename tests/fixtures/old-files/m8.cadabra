@@ -1,0 +1,445 @@
+{
+ "app": "Cadabra",
+ "format": 1,
+ "savedWith": "0.1.0",
+ "name": "Old m8 build (teen part + kid shapes)",
+ "createdAt": 1700000400000,
+ "updatedAt": 1700000400000,
+ "rev": 7,
+ "tree": {
+  "version": 1,
+  "features": [
+   {
+    "id": "fmxw5tr9t1japz",
+    "name": "Cup",
+    "mode": "solid",
+    "position": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "kind": "cylinder",
+    "diameter": 76.19999999999999,
+    "height": 101.6
+   },
+   {
+    "id": "fmxw5tr9t237lv",
+    "name": "Inside",
+    "mode": "hole",
+    "position": {
+     "x": 0,
+     "y": 0,
+     "z": 6.35
+    },
+    "kind": "cylinder",
+    "diameter": 63.5,
+    "height": 101.6
+   },
+   {
+    "id": "fmxw5tr9t3uylj",
+    "name": "Word",
+    "color": "pink",
+    "mode": "solid",
+    "position": {
+     "x": 0,
+     "y": -80,
+     "z": 0
+    },
+    "kind": "text",
+    "text": "Hi",
+    "size": 25.4,
+    "thickness": 6.35
+   },
+   {
+    "id": "fmxw5tr9t4cn5h",
+    "name": "Hook",
+    "color": "blue",
+    "mode": "solid",
+    "position": {
+     "x": 120,
+     "y": 0,
+     "z": 0
+    },
+    "kind": "outline",
+    "shape": {
+     "type": "path",
+     "start": [
+      -20,
+      -10
+     ],
+     "segs": [
+      {
+       "t": "line",
+       "to": [
+        20,
+        -10
+       ]
+      },
+      {
+       "t": "curve",
+       "to": [
+        20,
+        10
+       ],
+       "via": [
+        30,
+        0
+       ]
+      },
+      {
+       "t": "line",
+       "to": [
+        -20,
+        10
+       ]
+      },
+      {
+       "t": "line",
+       "to": [
+        -20,
+        -10
+       ]
+      }
+     ]
+    },
+    "height": 12.7
+   }
+  ],
+  "teen": [
+   {
+    "id": "s1",
+    "kind": "sketch",
+    "name": "Sketch 1",
+    "plane": {
+     "o": [
+      0,
+      0,
+      0
+     ],
+     "n": [
+      0,
+      0,
+      1
+     ],
+     "x": [
+      1,
+      0,
+      0
+     ]
+    },
+    "on": {
+     "base": "top"
+    },
+    "points": [
+     {
+      "id": "p1",
+      "x": 40,
+      "y": 0
+     },
+     {
+      "id": "p2",
+      "x": 40,
+      "y": 30
+     },
+     {
+      "id": "p3",
+      "x": 0,
+      "y": 30
+     }
+    ],
+    "entities": [
+     {
+      "id": "e1",
+      "t": "line",
+      "a": "O",
+      "b": "p1"
+     },
+     {
+      "id": "e2",
+      "t": "line",
+      "a": "p1",
+      "b": "p2"
+     },
+     {
+      "id": "e3",
+      "t": "line",
+      "a": "p2",
+      "b": "p3"
+     },
+     {
+      "id": "e4",
+      "t": "line",
+      "a": "p3",
+      "b": "O"
+     }
+    ],
+    "cons": [
+     {
+      "id": "c1",
+      "t": "h",
+      "e": "e1"
+     },
+     {
+      "id": "c2",
+      "t": "v",
+      "e": "e2"
+     },
+     {
+      "id": "c3",
+      "t": "h",
+      "e": "e3"
+     },
+     {
+      "id": "c4",
+      "t": "v",
+      "e": "e4"
+     }
+    ],
+    "dims": [
+     {
+      "t": "len",
+      "e": "e1",
+      "id": "d1",
+      "v": 40
+     },
+     {
+      "t": "len",
+      "e": "e2",
+      "id": "d2",
+      "v": 30
+     }
+    ]
+   },
+   {
+    "id": "x1",
+    "kind": "extrude",
+    "name": "Extrude 1",
+    "sketch": "s1",
+    "depth": 10
+   },
+   {
+    "id": "s2",
+    "kind": "sketch",
+    "name": "Sketch 2",
+    "plane": {
+     "o": [
+      0,
+      0,
+      10
+     ],
+     "n": [
+      0,
+      0,
+      1
+     ],
+     "x": [
+      1,
+      0,
+      0
+     ]
+    },
+    "on": {
+     "face": "top"
+    },
+    "points": [
+     {
+      "id": "p1",
+      "x": 20,
+      "y": 15
+     }
+    ],
+    "entities": [
+     {
+      "id": "e1",
+      "t": "circle",
+      "c": "p1",
+      "r": 5
+     }
+    ],
+    "cons": [],
+    "dims": [
+     {
+      "t": "r",
+      "e": "e1",
+      "id": "d1",
+      "v": 5
+     },
+     {
+      "t": "dx",
+      "a": "O",
+      "b": "p1",
+      "id": "d2",
+      "v": 20
+     },
+     {
+      "t": "dy",
+      "a": "O",
+      "b": "p1",
+      "id": "d3",
+      "v": 15
+     }
+    ]
+   },
+   {
+    "id": "c1",
+    "kind": "cut",
+    "name": "Cut 1",
+    "sketch": "s2",
+    "depth": 5,
+    "through": true
+   }
+  ]
+ },
+ "past": [
+  {
+   "version": 1,
+   "features": []
+  },
+  {
+   "version": 1,
+   "features": [
+    {
+     "id": "fmxw5tr9t1japz",
+     "name": "Cup",
+     "mode": "solid",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "kind": "cylinder",
+     "diameter": 76.19999999999999,
+     "height": 101.6
+    },
+    {
+     "id": "fmxw5tr9t237lv",
+     "name": "Inside",
+     "mode": "hole",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 6.35
+     },
+     "kind": "cylinder",
+     "diameter": 63.5,
+     "height": 101.6
+    }
+   ],
+   "teen": [
+    {
+     "id": "s1",
+     "kind": "sketch",
+     "name": "Sketch 1",
+     "plane": {
+      "o": [
+       0,
+       0,
+       0
+      ],
+      "n": [
+       0,
+       0,
+       1
+      ],
+      "x": [
+       1,
+       0,
+       0
+      ]
+     },
+     "on": {
+      "base": "top"
+     },
+     "points": [
+      {
+       "id": "p1",
+       "x": 40,
+       "y": 0
+      },
+      {
+       "id": "p2",
+       "x": 40,
+       "y": 30
+      },
+      {
+       "id": "p3",
+       "x": 0,
+       "y": 30
+      }
+     ],
+     "entities": [
+      {
+       "id": "e1",
+       "t": "line",
+       "a": "O",
+       "b": "p1"
+      },
+      {
+       "id": "e2",
+       "t": "line",
+       "a": "p1",
+       "b": "p2"
+      },
+      {
+       "id": "e3",
+       "t": "line",
+       "a": "p2",
+       "b": "p3"
+      },
+      {
+       "id": "e4",
+       "t": "line",
+       "a": "p3",
+       "b": "O"
+      }
+     ],
+     "cons": [
+      {
+       "id": "c1",
+       "t": "h",
+       "e": "e1"
+      },
+      {
+       "id": "c2",
+       "t": "v",
+       "e": "e2"
+      },
+      {
+       "id": "c3",
+       "t": "h",
+       "e": "e3"
+      },
+      {
+       "id": "c4",
+       "t": "v",
+       "e": "e4"
+      }
+     ],
+     "dims": [
+      {
+       "t": "len",
+       "e": "e1",
+       "id": "d1",
+       "v": 40
+      },
+      {
+       "t": "len",
+       "e": "e2",
+       "id": "d2",
+       "v": 30
+      }
+     ]
+    },
+    {
+     "id": "x1",
+     "kind": "extrude",
+     "name": "Extrude 1",
+     "sketch": "s1",
+     "depth": 10
+    }
+   ],
+   "rollback": 2
+  }
+ ],
+ "future": []
+}

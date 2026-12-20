@@ -1,0 +1,294 @@
+{
+ "app": "Cadabra",
+ "format": 1,
+ "savedWith": "0.1.0",
+ "name": "Old m6 build (letters and drawing)",
+ "createdAt": 1700000200000,
+ "updatedAt": 1700000200000,
+ "rev": 9,
+ "tree": {
+  "version": 1,
+  "features": [
+   {
+    "id": "fmxw5tm941l7gg",
+    "name": "Cup",
+    "mode": "solid",
+    "position": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "kind": "cylinder",
+    "diameter": 76.19999999999999,
+    "height": 101.6
+   },
+   {
+    "id": "fmxw5tm942k0tz",
+    "name": "Inside",
+    "mode": "hole",
+    "position": {
+     "x": 0,
+     "y": 0,
+     "z": 6.35
+    },
+    "kind": "cylinder",
+    "diameter": 63.5,
+    "height": 101.6
+   },
+   {
+    "id": "fmxw5tm943w8je",
+    "name": "Word",
+    "color": "pink",
+    "mode": "solid",
+    "position": {
+     "x": 0,
+     "y": -80,
+     "z": 0
+    },
+    "kind": "text",
+    "text": "Hi Kid",
+    "size": 25.4,
+    "thickness": 6.35
+   },
+   {
+    "id": "fmxw5tm944g815",
+    "name": "Hook",
+    "color": "blue",
+    "mode": "solid",
+    "position": {
+     "x": 120,
+     "y": 0,
+     "z": 0
+    },
+    "kind": "outline",
+    "shape": {
+     "type": "path",
+     "start": [
+      -20,
+      -10
+     ],
+     "segs": [
+      {
+       "t": "line",
+       "to": [
+        20,
+        -10
+       ]
+      },
+      {
+       "t": "curve",
+       "to": [
+        20,
+        10
+       ],
+       "via": [
+        30,
+        0
+       ]
+      },
+      {
+       "t": "line",
+       "to": [
+        -20,
+        10
+       ]
+      },
+      {
+       "t": "line",
+       "to": [
+        -20,
+        -10
+       ]
+      }
+     ]
+    },
+    "height": 12.7
+   },
+   {
+    "id": "fmxw5tm945x8ud",
+    "name": "Disc",
+    "color": "yellow",
+    "mode": "solid",
+    "position": {
+     "x": 120,
+     "y": 60,
+     "z": 0
+    },
+    "kind": "outline",
+    "shape": {
+     "type": "circle",
+     "radius": 15
+    },
+    "height": 6
+   }
+  ],
+  "draft": {
+   "start": [
+    0,
+    0
+   ],
+   "segs": [
+    {
+     "t": "line",
+     "to": [
+      20,
+      0
+     ]
+    }
+   ]
+  }
+ },
+ "past": [
+  {
+   "version": 1,
+   "features": []
+  },
+  {
+   "version": 1,
+   "features": [
+    {
+     "id": "fmxw5tm941l7gg",
+     "name": "Cup",
+     "mode": "solid",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "kind": "cylinder",
+     "diameter": 76.19999999999999,
+     "height": 101.6
+    },
+    {
+     "id": "fmxw5tm942k0tz",
+     "name": "Inside",
+     "mode": "hole",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 6.35
+     },
+     "kind": "cylinder",
+     "diameter": 63.5,
+     "height": 101.6
+    },
+    {
+     "id": "fmxw5tm943w8je",
+     "name": "Word",
+     "color": "pink",
+     "mode": "solid",
+     "position": {
+      "x": 0,
+      "y": -80,
+      "z": 0
+     },
+     "kind": "text",
+     "text": "Hi Kid",
+     "size": 25.4,
+     "thickness": 6.35
+    }
+   ]
+  },
+  {
+   "version": 1,
+   "features": [
+    {
+     "id": "fmxw5tm941l7gg",
+     "name": "Cup",
+     "mode": "solid",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 0
+     },
+     "kind": "cylinder",
+     "diameter": 76.19999999999999,
+     "height": 101.6
+    },
+    {
+     "id": "fmxw5tm942k0tz",
+     "name": "Inside",
+     "mode": "hole",
+     "position": {
+      "x": 0,
+      "y": 0,
+      "z": 6.35
+     },
+     "kind": "cylinder",
+     "diameter": 63.5,
+     "height": 101.6
+    },
+    {
+     "id": "fmxw5tm943w8je",
+     "name": "Word",
+     "color": "pink",
+     "mode": "solid",
+     "position": {
+      "x": 0,
+      "y": -80,
+      "z": 0
+     },
+     "kind": "text",
+     "text": "Hi Kid",
+     "size": 25.4,
+     "thickness": 6.35
+    },
+    {
+     "id": "fmxw5tm944g815",
+     "name": "Hook",
+     "color": "blue",
+     "mode": "solid",
+     "position": {
+      "x": 120,
+      "y": 0,
+      "z": 0
+     },
+     "kind": "outline",
+     "shape": {
+      "type": "path",
+      "start": [
+       -20,
+       -10
+      ],
+      "segs": [
+       {
+        "t": "line",
+        "to": [
+         20,
+         -10
+        ]
+       },
+       {
+        "t": "curve",
+        "to": [
+         20,
+         10
+        ],
+        "via": [
+         30,
+         0
+        ]
+       },
+       {
+        "t": "line",
+        "to": [
+         -20,
+         10
+        ]
+       },
+       {
+        "t": "line",
+        "to": [
+         -20,
+         -10
+        ]
+       }
+      ]
+     },
+     "height": 12.7
+    }
+   ]
+  }
+ ],
+ "future": []
+}
