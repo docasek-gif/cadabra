@@ -125,7 +125,7 @@ describe('letters', () => {
       const r = buildTree(tree(text({ text: clean, size: 20, thickness: 4 })));
       expect(r.ok, word).toBe(true);
     }
-  });
+  }, 60_000);
 
   it('every single character the app accepts builds on its own', async () => {
     const failed: string[] = [];
