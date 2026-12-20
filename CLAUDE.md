@@ -33,7 +33,18 @@ When all four are done and the gate is green (lint, typecheck, unit, Playwright 
 - Plan: teen items live in `tree.teen` (ordered list: sketch, extrude, cut, revolve; `src/model/teenTypes.ts`) and `tree.rollback` (how many are built; missing = all). Kid shapes stay in `tree.features`. Combine: kid solids joined → teen features in order → kid holes cut everything (kid-only trees build exactly as before). Versions stay 1; an older app keeps unknown tree fields (readProject clones the tree), so it opens a teen file showing only kid shapes, never crashes.
 - Sketch = points with ids + entities (line, arc a→b with r/ccw/big, circle) + `cons` (h/v; M11 adds more) + `dims` (len, r, dx, dy). Sizes are applied by a per-axis weighted union-find (`sketchSolve.ts`), not a general solver; missing sizes = free groups per axis + unsized radii. Face sketches store the captured plane (origin, normal, x dir), never a kernel face id.
 - Done (committed): `teenTypes.ts`, `sketchGeom.ts`, `sketchSolve.ts`, `sketchEdit.ts`, `sketchProfile.ts` (closed shapes, nesting, axis side), `teenTree.ts` (rollback, insert, delete with dependents, names), `teenBasics.ts` (light structure check + repair, wired into `validate.ts`/`repair.ts`), `teenValidate.ts` (full check, engine), `engine/teenCore.ts` + `core.ts buildShape` (ordered build, `fallback` model when nothing good is shown yet, `lastGood.ts`), mesh `faces` + `model/meshFaces.ts` (flat face under a click), `units.parseLength`. Tests: `sketch.test.ts`, `teenModel.test.ts`, `teenEngine.test.ts` (real kernel), helpers `tests/helpers/teen.ts`.
-- To do next: teen workspace UI (`src/teen/`, lazy chunk), App/Home wiring, unit + engine + e2e tests, screenshots, measurements, docs.
+- Done (committed, `3e38375`, not yet tested in a browser): teen workspace UI in `src/teen/` (`TeenWorkspace.tsx`, `SketchPanel`/`SketchOverlay`/`SketchInteraction` for sketch tools and typed sizes, `TreePanel` with the rollback bar, `FeaturePanel` for extrude/cut/revolve, `sizes.ts`, `editFlag.ts`, `TeenIcons`, `teen.css`), teen viewer theme (`Viewer.ts`, `ModelView.tsx`), App/Home wiring (Teen on Home opens the teen workspace), e2e spec `tests/e2e/teen.spec.ts` (written, never run).
+- State when paused (owner asked to stop, coordinator stopped the subagent): working tree clean; `npm run lint` and `npm run typecheck` pass. NOT yet run on this code: `npm test`, `npm run build`, any Playwright run.
+- To do next, in order:
+  1. `npm test`, then `npm run build`.
+  2. Run `tests/e2e/teen.spec.ts` in Chromium, then WebKit; fix what fails. The subagent was about to do this; check port 4173 is free first.
+  3. Run the whole e2e suite: kid mode must be unchanged and every existing test must pass unchanged.
+  4. Screenshots `m8-*` (brief list: sketch mode with dimensions and missing sizes, extrude + cut with tree, rollback part-way, failed-feature message, Home in teen mode), zoomed in and compared with `docs/mockups/Teen mode · Sketch and feature tree.png`.
+  5. M8 row in Measurements (same method as M5–M7, plus a teen part's rebuild time).
+  6. The "Teen mode: sketch and features (Milestone 8)" section under "Decisions so far", `M8:` decision lines, README.
+  7. The gate: 5+ full e2e runs in a row, all green. Then the coordinator re-runs it, merges, and tags `m8-done`.
+  8. Then the owner's Polish 1 plan above.
+- How to resume: a fresh `opus` subagent with the original M8 brief, plus "continue from the M8 progress list in CLAUDE.md". The working method still applies: the coordinator doesn't write milestone code.
   Coordinator's gate re-runs: M4 — 139 unit, 5/5 e2e runs (68/68); M5 — 191 unit, 4/4 e2e runs (82/82); M6 — 307 unit, 5/5 e2e runs (110/110); M7 — 366 unit, 5/5 e2e runs (128/128); lint, typecheck, prettier, build green each time.
 
 **Still for the owner (real-world checks Claude can't do):**
