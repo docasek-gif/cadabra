@@ -59,6 +59,10 @@ function describe(f: Feature, unit: Unit): string {
       return `Ball ${L(f.diameter)} (${what})`;
     case 'cone':
       return `Cone ${L(f.bottomDiameter)} to ${L(f.topDiameter)}, ${L(f.height)} tall (${what})`;
+    case 'text':
+      return `Letters "${f.text}" ${L(f.size)} tall, ${L(f.thickness)} thick (${what})`;
+    case 'outline':
+      return `Drawing ${L(f.height)} thick (${what})`;
   }
 }
 

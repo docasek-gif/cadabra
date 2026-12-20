@@ -12,6 +12,8 @@ export function vertexColors(
   vertices: Float32Array,
   tree: FeatureTree | null,
   toRgb: (hex: string) => Rgb,
+  /** Which way each point faces (x, y, z each): settles points where two shapes touch. */
+  normals?: Float32Array,
 ): Float32Array {
   const defaultHex = PALETTE.find((c) => c.id === DEFAULT_COLOR)!.hex;
   const out = new Float32Array(vertices.length);
@@ -23,7 +25,14 @@ export function vertexColors(
   };
   for (let i = 0; i < vertices.length; i += 3) {
     const hit = tree
-      ? solidAt(tree, { x: vertices[i]!, y: vertices[i + 1]!, z: vertices[i + 2]! }, 0.2)
+      ? solidAt(
+          tree,
+          { x: vertices[i]!, y: vertices[i + 1]!, z: vertices[i + 2]! },
+          0.2,
+          normals && normals.length === vertices.length
+            ? { x: normals[i]!, y: normals[i + 1]!, z: normals[i + 2]! }
+            : undefined,
+        )
       : null;
     const [r, g, b] = rgb(hit ? hexOf(hit) : defaultHex);
     out[i] = r;

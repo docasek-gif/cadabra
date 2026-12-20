@@ -148,7 +148,7 @@ export function ShapePicture({
   color,
   size = 48,
 }: {
-  kind: 'box' | 'cylinder' | 'sphere' | 'cone';
+  kind: 'box' | 'cylinder' | 'sphere' | 'cone' | 'text' | 'outline';
   color: string;
   size?: number;
 }) {
@@ -178,6 +178,25 @@ export function ShapePicture({
           <path d="M24 5L40 36c0 4-7 7-16 7S8 40 8 36z" fill={color} />
         </>
       )}
+      {kind === 'text' && (
+        <>
+          {/* chunky "Ab" letters */}
+          <path d="M5 38L14 10h5l9 28h-6l-1.6-6h-7.8L10.8 38zm9.6-11h5.2L17.2 17z" fill={color} />
+          <path
+            d="M30 14h6c5 0 8 2.6 8 6.6 0 2.4-1.2 4.2-3.2 5.2 2.6.9 4.2 3 4.2 6 0 4.4-3.4 6.2-8.4 6.2H30zm5.6 5.4v4.6h.8c1.8 0 2.8-.8 2.8-2.3s-1-2.3-2.8-2.3zm0 9.4v4.4h1.4c2 0 3.2-.8 3.2-2.2s-1.2-2.2-3.2-2.2z"
+            fill={color}
+            opacity="0.8"
+          />
+        </>
+      )}
+      {kind === 'outline' && (
+        <>
+          <path d="M8 36l4-22 12 6 10-12 6 20-10 8z" fill={color} />
+          <circle cx="8" cy="36" r="3.2" fill="#fff" stroke={color} stroke-width="2" />
+          <circle cx="12" cy="14" r="3.2" fill="#fff" stroke={color} stroke-width="2" />
+          <circle cx="34" cy="8" r="3.2" fill="#fff" stroke={color} stroke-width="2" />
+        </>
+      )}
     </svg>
   );
 }
@@ -195,5 +214,42 @@ export const CheckCircleIcon = (p: IconProps) => (
 export const EyeIcon = (p: IconProps) => (
   <Stroke {...p}>
     <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" />
+  </Stroke>
+);
+
+export const BackIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M15 5l-7 7 7 7" />
+  </Stroke>
+);
+export const CheckIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M5 12.5l4.5 4.5L19 7" />
+  </Stroke>
+);
+export const LineToolIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M5 19L19 5" />
+  </Stroke>
+);
+export const CurveToolIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M6 19C6 11 11 6 19 6" />
+  </Stroke>
+);
+export const CircleToolIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <circle cx="12" cy="12" r="7.5" />
+  </Stroke>
+);
+export const EraseToolIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <path d="M8 20h11M5.5 14.5l8-8.5 5 5-6 6.5H8.5z" />
+  </Stroke>
+);
+export const InfoIcon = (p: IconProps) => (
+  <Stroke {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 11v5M12 8v.1" />
   </Stroke>
 );

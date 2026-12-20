@@ -1,12 +1,21 @@
-// The shape tray on the left: tap a shape to put it on the floor.
-import type { FeatureKind } from '../model/featureTree';
+// The shape tray on the left: tap a shape to put it on the floor. Letters adds a word;
+// Draw opens the drawing screen.
 import { PALETTE } from '../model/colors';
-import { LockIcon, ShapePicture } from '../components/Icons';
-import { TRAY } from './actions';
+import { ShapePicture } from '../components/Icons';
+import { TRAY, type TrayKind } from './actions';
 
 const hex = (id: string) => PALETTE.find((c) => c.id === id)?.hex ?? '#3cc48d';
 
-export function Tray({ onAdd }: { onAdd: (kind: FeatureKind) => void }) {
+export function Tray({
+  onAdd,
+  onDraw,
+  drawingInProgress,
+}: {
+  onAdd: (kind: TrayKind) => void;
+  onDraw: () => void;
+  /** A drawing was left half done: Draw picks it up again. */
+  drawingInProgress: boolean;
+}) {
   return (
     <nav class="tray" aria-label="Shapes">
       {TRAY.map((t) => (
@@ -22,14 +31,16 @@ export function Tray({ onAdd }: { onAdd: (kind: FeatureKind) => void }) {
           <span>{t.label}</span>
         </button>
       ))}
-      {/* Letters and Draw come in a later version: shown, but locked. */}
-      <button type="button" class="tray-btn tray-locked" disabled aria-label="Letters, coming soon">
-        <LockIcon size={30} />
-        <span>Letters</span>
-      </button>
-      <button type="button" class="tray-btn tray-locked" disabled aria-label="Draw, coming soon">
-        <LockIcon size={30} />
+      <button
+        type="button"
+        class="tray-btn tray-outline"
+        data-testid="open-draw"
+        aria-label={drawingInProgress ? 'Draw, keep going' : 'Draw'}
+        onClick={onDraw}
+      >
+        <ShapePicture kind="outline" color={hex('blue')} size={52} />
         <span>Draw</span>
+        {drawingInProgress && <i class="tray-dot" aria-hidden="true" />}
       </button>
     </nav>
   );

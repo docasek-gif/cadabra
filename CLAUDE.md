@@ -6,7 +6,7 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 ## Current milestone
 
 **Milestones 1–5: complete** (tags `m2-done` … `m5-done`; merged to `main` locally, NOT pushed). The real print on the P1S (M5's check) is still for the owner.
-**Next: Milestone 6 (3D letters and draw-and-pull-up)** on branch `milestone-6-letters-draw`, built by a `sonnet` subagent told to take extra care.
+**Milestone 6 (3D letters and draw-and-pull-up): implemented on branch `milestone-6-letters-draw`, awaiting the coordinator's verification** (merge to `main` + tag `m6-done` not done yet). Built by a `sonnet` subagent told to take extra care.
 Coordinator's gate re-runs: M4 — 139 unit, 5/5 e2e runs (68/68); M5 — 191 unit, 4/4 e2e runs (82/82); lint, typecheck, prettier, build green both times.
 The owner is away and asked Claude to work through the milestones alone, one branch per
 milestone, merging to `main` and tagging `mN-done` only when unit + Playwright tests and the
@@ -104,6 +104,27 @@ main session instead).
 - Test helpers that read STL/3MF back: `tests/helpers/printFiles.ts`.
 - **Not verified (needs the owner):** a real print on the P1S, and how Bambu Studio places and reads the files (it should read the 3MF as mm and keep the position; an STL gets centered by the slicer). My own readers in the tests only prove the files are well-formed and watertight.
 
+### Letters and drawing (Milestone 6)
+
+- **Two new feature kinds** (`TREE_VERSION` and `PROJECT_FORMAT` stay 1; old projects open unchanged): `text` = `{ text, size, thickness }` and `outline` = `{ shape, height }`, plus the shared base fields (position, mode, color...). All in mm, Z up.
+  - **text:** `size` = capital letter height (default 1 in), `thickness` = how far the letters stand up (default ¼ in). `position` = middle of the word's width and middle of the capital height; z = bottom. Built by replicad `textBlueprints` + `sketchOnPlane('XY').extrude(thickness)` with Fredoka Bold.
+  - **outline:** `shape` is `{ type: 'circle', radius }` or `{ type: 'path', start: [x,y], segs }`; each seg is `{ t: 'line', to }` or `{ t: 'curve', to, via }`. Points are local to `position`; the last seg ends on `start` (closed). **A curve is a circular arc through three points: its start, `via` and its end** (`via` is the draggable middle dot; a flat curve becomes a line). Built with replicad `draw().lineTo/threePointsArcTo`, `drawCircle` for circles.
+  - **draft:** `tree.draft?: { start, segs }` = the open drawing in progress. The engine ignores it. It is saved, journaled and part of every undo step (each dot = one undo step; one drag = one step). Closing removes the draft and adds the outline feature in the same step, so Undo reopens the drawing.
+- **Files:** `src/model/text.ts` (cleaning, widths, ink box, limits), `fontMetrics.ts` (generated table: advance + ink top/bottom per character; no font parser outside the worker), `outline.ts` (arcs, flattening, area, crossing test, `checkOutline`, tidy), `outlineBasics.ts` (tiny shared bits: limits, messages), `validateContent.ts` (full checks, engine only), `src/engine/font.ts` (loads the TTF into replicad), `src/workspace/DrawMode.tsx` + `drawActions.ts` + `drawingFlag.ts` (drawing screen), `src/assets/fonts/Fredoka-Bold.ttf` + `OFL.txt`.
+- **Validation is split to keep the home screen small:** `validate.ts` (light: structure only, used everywhere) and `validateContent.ts` (`validateTreeFull`, used by `buildTree`: text content, letter sizes, outline geometry). Error codes: `bad-text`, `outline-open | crossing | tiny | thin | many | bad`; messages are child-safe, details go to the log.
+- **Limits:** letters: 14 characters, capital height 3–600 mm. Outlines: at most 60 sides, bounding box at least 2 mm per side, area at least 4 mm², narrowest width at least 0.5 mm (2·area/perimeter), up to 2000 mm, all numbers finite, no side crossing another (arcs are checked as 10° polylines; touching or folding back counts as crossing). Zero-length sides are removed and flat curves become lines automatically; orientation is normalised.
+- **The font file has its overlaps removed.** `Fredoka-Bold.ttf` = the woff2 converted to TTF, then run through fontTools `removeOverlaps` (needs the pip package `skia-pathops`; build-time only, not a project dependency; recipe: `from fontTools.ttLib import TTFont; from fontTools.ttLib.removeOverlaps import removeOverlaps; f=TTFont(src); removeOverlaps(f); f.save(dst)`). Why: Fredoka draws many glyphs (a, m, n, r, u, y, f, t, 1 2 6 9 ? @ and most accented ones) as overlapping contours. The kernel still reported the right volume for those, but its cap faces (top and bottom) were never meshed: **the 3D view showed letters with no tops and the STL/3MF files had holes** (found by the coordinator in `m6-workspace-letters.png`). With the overlaps removed all 187 characters mesh closed. Widths and heights are unchanged (same advances). OFL: no Reserved Font Name is declared in the license header, and the file keeps the same name. Tests that catch it: `tests/unit/lettersMesh.test.ts` (closed mesh, same volume as the kernel, every character, STL too) and the e2e test "looking straight down, every letter is filled in" (`Viewer.topDownPixels`, test hook `__cadabraWs.topDownPixels`). Both fail with the old font file.
+- **The "8"** meshes with four edges meeting where its two round halves touch (edge check is relaxed for it in the test; volume still has to match). The STL check uses a 0.0001 mm weld grid (a coarser grid gives false "edge used 3+ times" from nearly-touching vertices).
+- **Letters text rules:** `cleanText` keeps NFC-normalised supported characters (Latin letters with accents, digits, common punctuation; 187 characters), collapses whitespace, trims and cuts at 14. Emoji and other scripts are dropped with a friendly note. Empty or spaces-only text is never committed (the old word stays). `+ Ç ç ø` are NOT supported on purpose: even with overlaps removed the kernel fails ("no volume") on them; a pair test over 4,900 letter pairs found no other problem.
+- **Font loading:** the worker fetches the TTF (`?url` import, `cache: 'no-store'`, same reason as the .wasm) only when a build contains text; retried on the next build if it fails. Workbox precaches it (`ttf` in the glob). The home screen and 3D view never load it.
+- **Memory:** text builds look like a leak (~2 MB per build) if builds run back-to-back in one synchronous loop: replicad frees shapes through FinalizationRegistry, which needs the event loop to turn. The worker handles one message at a time, so real use is flat (checked: 0.0 MB growth with a yield between builds). Memory tests must `await` between builds.
+- **Drawing screen** (`DrawMode.tsx`, opened by the Draw tile; unlocked now): left card "1 Draw on the floor" = an SVG with a dot grid (every ½ in / 10 mm), quarter-inch (1 mm) snapping, faint footprints of existing shapes; right card "2 Pull it up" = a second 3D view with one top handle (thickness), −/+, Done. Tools: Line, Curve (taps the end, then drag the little middle dot), Circle (center, then radius), Erase (a dot). Tapping the first dot closes the shape. A side that would cross another is refused at tap time with a note; the draft is unchanged. A circle is refused while a path is in progress. Dots can be dragged. Closed shapes are edited only with Undo or by Remove in the workspace; the height has +/− and the handle.
+- **Surviving a crash/reload mid-drawing:** the draft is in the tree (journal + IndexedDB like everything), and `cadabra.drawing.v1` in localStorage ({projectId, createdId}) brings the drawing screen back after a reload. Back keeps the draft (the Draw tile shows a yellow dot).
+- **Picking:** text uses a box around the word's ink (`textInkBox`; includes letters that go below or above the capitals); outlines use an exact extruded stand-in. Per-shape colors: `solidAt` ignores an up-facing surface at a shape's bottom plane and a down-facing one at its top plane, so letters standing on a box don't smear colors.
+- **Handles:** text — top = thickness, side = scales the letters (+/− rows: Tall, Thick, Up); outline — top = thickness only (no side handle; +/− Thick, Up).
+- **Printing:** letters and drawn shapes go through the same check and STL/3MF export. A word is made of several separate pieces by design, so the "separate pieces" warning treats all letters of one word as one piece (`PieceFact.letters`); a floating word is still flagged. Letters' thin-wall check is arithmetic, not the ray test (rounded corners fooled it): a stroke is 21% of the letter height (`LETTER_STROKE_RATIO`), capped by the thickness; below 0.95 mm it warns ("A wall is very thin").
+- **Test hooks:** `window.__cadabraWs` works in drawing mode too (`viewer` is null there). `tests/helpers/engineSetup.ts` starts the kernel and installs the font in Node tests (font as a `?inline` data URL).
+
 ## Decisions made while owner was away
 
 - M3: crash journal in localStorage on top of IndexedDB, because IndexedDB saves finish after the tap and an iPad can kill the app in between.
@@ -131,19 +152,34 @@ main session instead).
 - M5: the print preview is a flat top-down drawing (canvas) on the plate, not a second 3D view, to avoid a second WebGL context and extra weight.
 - M5: a ball touching a tube at one point is reported as floating, because the kernel treats it as two separate pieces.
 
+- M6: Draw is unlocked now (not after lessons); lesson-based unlocking is left to Milestone 7.
+- M6: outlines are lines and three-point arcs (or a circle) stored as plain numbers; the open drawing lives in `tree.draft`, so every dot is an undo step and is autosaved/journaled; versions stay 1 (new kinds only add, nothing existing changed).
+- M6: the Fredoka Bold TTF (converted from the existing woff2 with fonttools and with the glyph overlaps removed, OFL license beside it) lives in `src/assets/fonts/` and is downloaded lazily by the worker and precached; adds 36 KB. Overlaps are removed because otherwise many letters have no top or bottom face in the mesh.
+- M6: word widths come from a generated table (`fontMetrics.ts`), not a font parser, so the home screen and 3D view stay light; kerning (a few %) is left out of the proxy box only.
+- M6: letters are limited to 14 characters; unsupported characters are dropped with a note; `+ Ç ç ø` are unsupported because their glyph outlines overlap and the kernel cannot build them.
+- M6: validation is split (`validate.ts` light, `validateContent.ts` full, engine only) because merging the geometry checks into the home screen bundle raised its size by 19%.
+- M6: a crossing side is refused at tap time with a note ("That line would cross another one. Try a different spot."; nothing was added, so it doesn't say Undo) rather than accepted and rejected later, so a kid can never finish a shape that cannot be built; same for a circle while a path is in progress.
+- M6: `cadabra.drawing.v1` in localStorage restores the drawing screen after a reload; Back keeps the draft rather than discarding it.
+- M6: `solidAt` ignores flat faces at another shape's bottom/top plane, to stop color smearing where letters touch a box.
+- M6: the letters' printability check uses arithmetic (stroke = 21% of height) rather than the ray test, and a word's letters count as one piece, because the ray test flagged rounded corners and a word is meant to be several pieces.
+- M6: placed dots can be dragged and erased, but a closed shape is not editable beyond height/move/copy/remove/undo; keeps the screen simple.
+
 ## Measurements per milestone
 
 First download = everything the service worker precaches (gzip). Engine numbers from the `?dev` page (Chrome, this PC) and Node.
 
-| Milestone | First download | Home screen JS       | Build-screen JS                        | Engine start | Pencil cup build                  | Kernel memory                       |
-| --------- | -------------- | -------------------- | -------------------------------------- | ------------ | --------------------------------- | ----------------------------------- |
-| M2        | 7.3 MB         | 23.0 kB (9.4 kB gz)  | 570.5 kB (141.9 kB gz)                 | ~0.8 s       | ~140 ms cold, 15–26 ms warm       | 100 MB, flat                        |
-| M3        | 7.28 MB        | 23.0 kB (9.4 kB gz)  | 583.7 kB (146.4 kB gz)                 | 0.79 s       | 128–197 ms cold, 14–24 ms warm    | 100 MB, flat                        |
-| M4        | 7.24 MB        | 46.9 kB (18.0 kB gz) | 580 kB + 14 kB (144.7 + 5.1 kB gz)     | 0.69 s       | 11 ms warm (cold not re-measured) | 100 MB, flat                        |
-| M5        | 7.27 MB        | 48.0 kB (18.4 kB gz) | 581.5 kB + 20.7 kB (145.3 + 7.5 kB gz) | 0.65 s       | 92 ms cold                        | 100 MB, flat (also after 4 exports) |
+| Milestone | First download | Home screen JS       | Build-screen JS                         | Engine start                                              | Pencil cup build                  | Kernel memory                                        |
+| --------- | -------------- | -------------------- | --------------------------------------- | --------------------------------------------------------- | --------------------------------- | ---------------------------------------------------- |
+| M2        | 7.3 MB         | 23.0 kB (9.4 kB gz)  | 570.5 kB (141.9 kB gz)                  | ~0.8 s                                                    | ~140 ms cold, 15–26 ms warm       | 100 MB, flat                                         |
+| M3        | 7.28 MB        | 23.0 kB (9.4 kB gz)  | 583.7 kB (146.4 kB gz)                  | 0.79 s                                                    | 128–197 ms cold, 14–24 ms warm    | 100 MB, flat                                         |
+| M4        | 7.24 MB        | 46.9 kB (18.0 kB gz) | 580 kB + 14 kB (144.7 + 5.1 kB gz)      | 0.69 s                                                    | 11 ms warm (cold not re-measured) | 100 MB, flat                                         |
+| M5        | 7.27 MB        | 48.0 kB (18.4 kB gz) | 581.5 kB + 20.7 kB (145.3 + 7.5 kB gz)  | 0.65 s                                                    | 92 ms cold                        | 100 MB, flat (also after 4 exports)                  |
+| M6        | 7.31 MB        | 50.8 kB (19.4 kB gz) | 619.6 kB + 34.2 kB (158.1 + 12.0 kB gz) | 0.65 s (browser, not re-measured; Node 0.21 s incl. font) | 206 ms cold, 24 ms warm           | 104.9 MB, flat (100 builds with letters + a drawing) |
 
 Units: the "First download" figures for M4 and M5 are MiB (gzip); M2–M3 were probably measured the same way but that isn't recorded, so compare later milestones against M5 using the same method.
 M5 notes: first download is in MiB (M4: 7.24); measured the same way, M4's build is 7.62 MB decimal and M5's is 7.62 MB. Export of the pencil cup, from the click to the browser's download event (Chromium on this PC, engine running): STL 51–73 ms, 3MF 51–82 ms.
+
+M6 notes: first download in MiB (gzip, from `dist/sw.js`'s precache list: 26 files, 24.2 MB raw / 7.67 MB gzip decimal; M5 was 7.27 MiB, so +0.6%). Home screen JS +5.7% (the home screen still loads no Three.js, engine or font parser; an e2e test checks). Added font: Fredoka-Bold.ttf 36.2 kB (about 20 kB gzip) in the precache; the old woff2 (15.9 kB) is still there for the interface. Build times in Node with the real kernel: **5-letter word ("Hello", 1 in) 340 ms cold, ~175 ms warm; drawn shape (rectangle with one curved side) 9 ms cold, 4 ms warm**; pencil cup 206 ms cold on this run (M5: 92 ms; Node timing varies by run), 24 ms warm. Kernel memory: 100 builds of a word + a drawing, with the event loop turning between them: 104.9 MB before and after (back-to-back synchronous text builds grow ~2 MB each until the loop turns; see the Memory note above).
 
 M3 extra: a pencil cup with a full 100-step undo history is a 31 KB journal, 0.14 ms to write out.
 
@@ -161,11 +197,23 @@ M4: `m4-home.png`, `m4-workspace-hole-selected.png`, `m4-workspace-nothing-selec
 - The "Ready to print · Fits Bambu P1S · flat on the bed" badge is bottom-left like the mockup (green card, check icon); the shape chips move up above it while a badge is shown. The warning version is orange and shows the first problem.
 - The Print button is the mockup's blue Print button, now enabled. There is no mockup for the print sheet, the Printer section in Settings or the warnings; they reuse the existing cards, colors, Fredoka headings and 48+ px buttons.
 - Print sheet: a flat top-down drawing of the plate (not 3D); the pencil cup shows as a ring with a darker floor.
-- Still as before: no "Make it a hole" step card (M7), Letters and Draw locked (M6).
+- Still as before: no "Make it a hole" step card (M7), Letters and Draw are now unlocked (M6).
+
+M6 (`npm run screens`, 1194×834): `m6-draw-mid-drawing.png` (three sides and a curve drawn, shape not yet closed), `m6-draw-pulled-up.png` (closed, pulled up, ¾ in thick), `m6-workspace-drawn-shape.png` (the drawn shape in the workspace), `m6-workspace-letters.png` ("Cadabra" in pink, Ready to print), `m6-draw-crossing-message.png` (the friendly crossing-lines note). Differences from the "Draw and pull up" mockup:
+
+- The mockup is a dark header with step circles; ours uses the app's light page with blue step circles "1 Draw on the floor" / "2 Pull it up", the same Fredoka headings, rounded white cards, a dark size badge ("2 in") on the drawing board and "¾ in thick" on the 3D view, and the green "Shape closed! Now pull it up." note.
+- Tools are Line, Curve, Circle, Erase (icon + one word), −/+ and a big blue Done; "Start this step over" and Undo are in the top bar and a one-line tip is at the bottom. The mockup's tool row and tip text differ slightly in wording.
+- The pull-up view is a live 3D view with one top handle; the mockup's is a still picture. The 3D grid is plainer than the mockup's.
+- Before the shape is closed the right card shows the empty floor grid and the hint "Close your shape to pull it up." (no spinner then; a spinner shows only if a closed shape is still being built).
+- The tray's Draw tile is a small drawing icon (a yellow dot appears while a drawing is waiting).
 
 ## Blocked
 
 (nothing)
+
+M6 unit tests take about 30 s (M5: 7 s): the real-kernel letter tests (every character, closed meshes, memory, fuzz) and ~50 more tests; most of the rest is the per-file jsdom start. The memory test runs 60 builds; the all-characters mesh test is one build per character.
+
+M6 flaky tests found and fixed (test-side only, no product bug): `letters-draw` reload tests polled `window.__cadabraWs` before the hook existed after a reload (helpers now wait for it) and did a second reload before the first build had settled (the M3 "two unsettled opens go Home" guard, working as designed; the test now waits for the build); `saving.spec` "a build that crashed the app twice" waited only 5 s after a reload in WebKit under load, once in about 20 full runs (now 20 s, same assertion).
 
 ## Commands
 

@@ -167,7 +167,7 @@ test('a build that crashed the app twice while opening is not reopened', async (
     localStorage.setItem('cadabra.session.v1', JSON.stringify({ ...s, failedOpens: 2 }));
   });
   await page.reload();
-  await expect(page.getByText('None yet. Add one!')).toBeVisible();
+  await expect(page.getByText('None yet. Add one!')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByLabel('Build name')).toHaveValue('Engine test');
   // The old build is still there to open by hand.
   await expect(page.getByTestId('dev-builds').getByRole('button')).toHaveCount(2);

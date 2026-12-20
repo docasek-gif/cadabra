@@ -6,7 +6,7 @@ Installs like an app and works fully offline. No accounts, no ads, no tracking, 
 - **Cadabra**: kid mode, ages 7-10
 - **Cadabra Teen**: preteens and young teens
 
-Status: the kid workspace (Milestone 4) and printing (Milestone 5) are built: build with shapes, then Print to check the model and save an STL or 3MF file for a slicer (flat on the bed, set up for the Bambu P1S). There is no teen workspace yet. See [docs/SPEC.md](docs/SPEC.md) for the plan.
+Status: the kid workspace (Milestone 4), printing (Milestone 5) and 3D letters plus draw-and-pull-up (Milestone 6) are built: build with shapes, type a word to make 3D letters, draw your own flat shape with lines, curves and circles and pull it up, then Print to check the model and save an STL or 3MF file for a slicer (flat on the bed, set up for the Bambu P1S). There is no teen workspace yet. See [docs/SPEC.md](docs/SPEC.md) for the plan.
 
 ### Engine test page
 

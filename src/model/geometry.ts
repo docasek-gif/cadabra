@@ -5,6 +5,8 @@
 import type { Feature, FeatureTree, Vec3 } from './featureTree';
 import { MM_PER_INCH, QUARTER_INCH_MM } from './units';
 import { MAX_SIZE_MM } from './validate';
+import { outlineBox, pointInOutline } from './outline';
+import { MAX_LETTER_MM, textInkBox, textWidthMm } from './text';
 import type { Unit } from '../state/settings';
 
 export interface Box3 {
@@ -18,14 +20,46 @@ export function featureHeight(f: Feature): number {
       return f.size.z;
     case 'sphere':
       return f.diameter;
+    case 'text':
+      return f.thickness;
     default:
       return f.height;
+  }
+}
+
+/** How wide the shape is from left to right (letters: from their widths, no kerning). */
+export function featureWidth(f: Feature): number {
+  switch (f.kind) {
+    case 'box':
+      return f.size.x;
+    case 'cylinder':
+    case 'sphere':
+      return f.diameter;
+    case 'cone':
+      return Math.max(f.bottomDiameter, f.topDiameter);
+    case 'text':
+      return textWidthMm(f.text, f.size);
+    case 'outline': {
+      const b = outlineBox(f.shape);
+      return b.maxX - b.minX;
+    }
   }
 }
 
 /** Half of the widest the shape gets (sideways). */
 function halfWidths(f: Feature): { x: number; y: number } {
   switch (f.kind) {
+    case 'text': {
+      const ink = textInkBox(f.text, f.size);
+      return { x: ink.halfWidth, y: Math.max(Math.abs(ink.minY), Math.abs(ink.maxY)) };
+    }
+    case 'outline': {
+      const b = outlineBox(f.shape);
+      return {
+        x: Math.max(Math.abs(b.minX), Math.abs(b.maxX)),
+        y: Math.max(Math.abs(b.minY), Math.abs(b.maxY)),
+      };
+    }
     case 'box':
       return { x: f.size.x / 2, y: f.size.y / 2 };
     case 'cylinder':
@@ -73,21 +107,44 @@ export function featureContains(f: Feature, pt: Vec3, eps = 0.05): boolean {
       const r = (f.bottomDiameter + (f.topDiameter - f.bottomDiameter) * t) / 2;
       return Math.hypot(dx, dy) <= r + eps;
     }
+    case 'text': {
+      // The box around the word (the glyphs themselves are not tested).
+      const ink = textInkBox(f.text, f.size);
+      return (
+        Math.abs(dx) <= ink.halfWidth + eps &&
+        dy >= ink.minY - eps &&
+        dy <= ink.maxY + eps &&
+        dz >= -eps &&
+        dz <= f.thickness + eps
+      );
+    }
+    case 'outline':
+      return dz >= -eps && dz <= f.height + eps && pointInOutline(f.shape, dx, dy, eps);
   }
 }
 
-/** The last solid that reaches this point (later shapes sit on top), or null. */
-export function solidAt(tree: FeatureTree, pt: Vec3, eps = 0.05): Feature | null {
+/**
+ * The last solid that reaches this point (later shapes sit on top), or null.
+ * `normal` (which way the surface faces there) settles contact points: a point on an
+ * up-facing surface at a shape's bottom plane can't be that shape's own surface (its bottom
+ * faces down), and likewise a down-facing point at its top plane.
+ */
+export function solidAt(tree: FeatureTree, pt: Vec3, eps = 0.05, normal?: Vec3): Feature | null {
   for (let i = tree.features.length - 1; i >= 0; i--) {
     const f = tree.features[i]!;
-    if (f.mode === 'solid' && featureContains(f, pt, eps)) return f;
+    if (f.mode !== 'solid' || !featureContains(f, pt, eps)) continue;
+    if (normal && f.kind !== 'sphere') {
+      if (normal.z > 0.5 && Math.abs(pt.z - f.position.z) <= eps) continue;
+      if (normal.z < -0.5 && Math.abs(pt.z - (f.position.z + featureHeight(f))) <= eps) continue;
+    }
+    return f;
   }
   return null;
 }
 
 // --- Size rows ("Wide", "Deep", "Tall", ...) -----------------------------------
 
-export type SizeKey = 'wide' | 'deep' | 'tall' | 'size' | 'top' | 'up';
+export type SizeKey = 'wide' | 'deep' | 'tall' | 'size' | 'top' | 'up' | 'thick';
 
 export interface SizeRow {
   key: SizeKey;
@@ -123,6 +180,17 @@ export function sizeRows(f: Feature): SizeRow[] {
         { key: 'tall', label: 'Tall', mm: f.height },
         { key: 'up', label: 'Up', mm: f.position.z },
       ];
+    case 'text':
+      return [
+        { key: 'tall', label: 'Tall', mm: f.size },
+        { key: 'thick', label: 'Thick', mm: f.thickness },
+        { key: 'up', label: 'Up', mm: f.position.z },
+      ];
+    case 'outline':
+      return [
+        { key: 'thick', label: 'Thick', mm: f.height },
+        { key: 'up', label: 'Up', mm: f.position.z },
+      ];
   }
 }
 
@@ -135,6 +203,9 @@ export const MIN_UP_HOLE_MM = -10 * MM_PER_INCH;
 export function rowLimits(f: Feature, key: SizeKey): { min: number; max: number } {
   if (key === 'up') return { min: f.mode === 'hole' ? MIN_UP_HOLE_MM : 0, max: MAX_ROW_MM };
   if (key === 'top') return { min: 0, max: MAX_ROW_MM };
+  if (key === 'tall' && f.kind === 'text') {
+    return { min: MIN_ROW_MM, max: Math.floor(MAX_LETTER_MM / QUARTER_INCH_MM) * QUARTER_INCH_MM };
+  }
   return { min: MIN_ROW_MM, max: MAX_ROW_MM };
 }
 
@@ -162,15 +233,27 @@ export function withSize(f: Feature, key: SizeKey, mm: number): Feature {
       if (key === 'top') return { ...f, topDiameter: v };
       if (key === 'tall') return { ...f, height: v };
       return f;
+    case 'text':
+      if (key === 'tall') return { ...f, size: v };
+      if (key === 'thick') return { ...f, thickness: v };
+      return f;
+    case 'outline':
+      return key === 'thick' ? { ...f, height: v } : f;
   }
 }
 
 /** The key a drag handle on the side / on top changes. */
 export function widthKey(f: Feature): SizeKey {
+  if (f.kind === 'text') return 'tall'; // dragging the side scales the letters
   return f.kind === 'sphere' ? 'size' : 'wide';
 }
 export function heightKey(f: Feature): SizeKey {
+  if (f.kind === 'text' || f.kind === 'outline') return 'thick';
   return f.kind === 'sphere' ? 'size' : 'tall';
+}
+/** A drawn outline has no width to drag: its shape is fixed once it is pulled up. */
+export function hasSideHandle(f: Feature): boolean {
+  return f.kind !== 'outline';
 }
 
 // --- Steps and snapping -----------------------------------------------------------

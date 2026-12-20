@@ -1,6 +1,8 @@
 // The right-hand panel for the selected shape: Solid/Hole, size rows with − and +,
 // colors, Copy and Remove.
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { PALETTE, colorIdOf } from '../model/colors';
+import { MAX_TEXT_LENGTH, cleanText } from '../model/text';
 import type { Feature } from '../model/featureTree';
 import { rowLimits, sizeRows, type SizeKey } from '../model/geometry';
 import { formatLength } from '../model/units';
@@ -16,6 +18,77 @@ interface Props {
   onColor: (id: string) => void;
   onCopy: () => void;
   onRemove: () => void;
+  /** New word for a letters shape (already cleaned, never empty). */
+  onText: (word: string) => void;
+  /** Id of letters just added: their word box takes the keyboard. */
+  focusId: string | null;
+}
+
+/** The word box for letters. Keeps what was typed; only a good word reaches the build. */
+function WordBox({
+  id,
+  word,
+  focus,
+  onText,
+}: {
+  id: string;
+  word: string;
+  focus: boolean;
+  onText: (w: string) => void;
+}) {
+  const [typed, setTyped] = useState(word);
+  const input = useRef<HTMLInputElement>(null);
+  const typing = useRef(false);
+  // Undo/redo or another change moved the word: show it (unless the child is mid-word).
+  useEffect(() => {
+    if (!typing.current) setTyped(word);
+  }, [word, id]);
+  useEffect(() => {
+    if (focus) {
+      input.current?.focus();
+      input.current?.select();
+    }
+  }, [focus, id]);
+  const c = cleanText(typed);
+  const note =
+    c.text === ''
+      ? 'Type some letters!'
+      : c.droppedSymbols
+        ? "Some pictures and symbols can't be made into letters."
+        : c.tooLong
+          ? `That's long! Letters stop at ${MAX_TEXT_LENGTH}.`
+          : '';
+  return (
+    <div class="word-box">
+      <label for="word-input">Word</label>
+      <input
+        id="word-input"
+        ref={input}
+        data-testid="word-input"
+        type="text"
+        value={typed}
+        autoComplete="off"
+        autoCapitalize="off"
+        spellcheck={false}
+        enterKeyHint="done"
+        onFocus={() => (typing.current = true)}
+        onBlur={() => {
+          typing.current = false;
+          setTyped(c.text || word);
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        onInput={(e) => {
+          const raw = e.currentTarget.value;
+          setTyped(raw);
+          const cleaned = cleanText(raw).text;
+          if (cleaned !== '' && cleaned !== word) onText(cleaned);
+        }}
+      />
+      <p class="word-note" data-testid="word-note" role="status">
+        {note}
+      </p>
+    </div>
+  );
 }
 
 export function PropertiesPanel({
@@ -26,6 +99,8 @@ export function PropertiesPanel({
   onColor,
   onCopy,
   onRemove,
+  onText,
+  focusId,
 }: Props) {
   if (!feature) {
     return (
@@ -39,6 +114,15 @@ export function PropertiesPanel({
   return (
     <aside class="props" data-testid="props" aria-label="Shape settings">
       <h2 data-testid="props-name">{shapeName(feature)}</h2>
+
+      {feature.kind === 'text' && (
+        <WordBox
+          id={feature.id}
+          word={feature.text}
+          focus={focusId === feature.id}
+          onText={onText}
+        />
+      )}
 
       <div class="solid-hole" role="group" aria-label="Solid or hole">
         <button

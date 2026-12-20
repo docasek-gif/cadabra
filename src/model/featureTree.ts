@@ -42,15 +42,61 @@ export interface ConeFeature extends FeatureBase {
   height: number;
 }
 
-export type Feature = BoxFeature | CylinderFeature | SphereFeature | ConeFeature;
+/** A point on the floor, in mm. For a drawn shape it is relative to the shape's `position`. */
+export type Pt = [number, number];
+
+/** One side of a drawn outline. It runs from the previous point to `to`. */
+export type Seg =
+  | { t: 'line'; to: Pt }
+  /** An arc that passes through `via` on its way to `to` (the dot a child drags to bend it). */
+  | { t: 'curve'; to: Pt; via: Pt };
+
+/** A flat outline: a path that comes back to where it started, or a circle around (0, 0). */
+export type OutlineShape =
+  { type: 'path'; start: Pt; segs: Seg[] } | { type: 'circle'; radius: number };
+
+/** 3D letters. `position` is the middle of the word's width and of the capital letters' height. */
+export interface TextFeature extends FeatureBase {
+  kind: 'text';
+  text: string;
+  /** Height of a capital letter (mm). */
+  size: number;
+  /** How far the letters stand up (mm). */
+  thickness: number;
+}
+
+/** A drawn flat outline pulled up to `height`. `position` is the middle of its bottom. */
+export interface OutlineFeature extends FeatureBase {
+  kind: 'outline';
+  shape: OutlineShape;
+  height: number;
+}
+
+export type Feature =
+  BoxFeature | CylinderFeature | SphereFeature | ConeFeature | TextFeature | OutlineFeature;
 export type FeatureKind = Feature['kind'];
-export const FEATURE_KINDS: readonly FeatureKind[] = ['box', 'cylinder', 'sphere', 'cone'];
+export const FEATURE_KINDS: readonly FeatureKind[] = [
+  'box',
+  'cylinder',
+  'sphere',
+  'cone',
+  'text',
+  'outline',
+];
+
+/** A drawing that is not finished yet (an open path). Saved with the build so nothing is lost. */
+export interface Draft {
+  start: Pt;
+  segs: Seg[];
+}
 
 export const TREE_VERSION = 1;
 
 export interface FeatureTree {
   version: typeof TREE_VERSION;
   features: Feature[];
+  /** The drawing in progress, if any. The engine ignores it. */
+  draft?: Draft;
 }
 
 export function emptyTree(): FeatureTree {
@@ -103,5 +149,26 @@ export function cone(opts: Options<ConeFeature> = {}): ConeFeature {
     bottomDiameter: opts.bottomDiameter ?? 25.4,
     topDiameter: opts.topDiameter ?? 0,
     height: opts.height ?? 25.4,
+  };
+}
+
+export const DEFAULT_TEXT = 'Hi';
+
+export function text(opts: Options<TextFeature> = {}): TextFeature {
+  return {
+    ...base(opts),
+    kind: 'text',
+    text: opts.text ?? DEFAULT_TEXT,
+    size: opts.size ?? 25.4,
+    thickness: opts.thickness ?? 6.35,
+  };
+}
+
+export function outline(opts: Options<OutlineFeature> = {}): OutlineFeature {
+  return {
+    ...base(opts),
+    kind: 'outline',
+    shape: structuredClone(opts.shape ?? { type: 'circle', radius: 12.7 }),
+    height: opts.height ?? 12.7,
   };
 }

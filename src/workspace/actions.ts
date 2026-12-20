@@ -7,19 +7,22 @@ import {
   cylinder,
   newId,
   sphere,
+  text,
   type Feature,
-  type FeatureKind,
   type FeatureTree,
   type SolidOrHole,
   type Vec3,
 } from '../model/featureTree';
-import { findFreeSpot, snapLength } from '../model/geometry';
+import { featureBounds, findFreeSpot, snapLength } from '../model/geometry';
 import { MM_PER_INCH } from '../model/units';
 import { MAX_SHAPE_NAME } from '../model/repair';
 import type { Unit } from '../state/settings';
 
+/** Kinds the tray's plain "tap to add" buttons make (drawn shapes come from drawing mode). */
+export type TrayKind = 'box' | 'cylinder' | 'sphere' | 'cone' | 'text';
+
 export interface TrayItem {
-  kind: FeatureKind;
+  kind: TrayKind;
   label: string;
   color: string; // a palette id
 }
@@ -30,6 +33,7 @@ export const TRAY: readonly TrayItem[] = [
   { kind: 'cylinder', label: 'Tube', color: 'green' },
   { kind: 'sphere', label: 'Ball', color: 'blue' },
   { kind: 'cone', label: 'Cone', color: 'yellow' },
+  { kind: 'text', label: 'Letters', color: 'pink' },
 ];
 
 /** A name not used yet: "Tube", then "Tube 2", "Tube 3"... */
@@ -45,8 +49,10 @@ export function uniqueName(tree: FeatureTree, base: string): string {
 
 const IN = MM_PER_INCH;
 
-function freshShape(kind: FeatureKind, name: string, color: string, position: Vec3): Feature {
+function freshShape(kind: TrayKind, name: string, color: string, position: Vec3): Feature {
   switch (kind) {
+    case 'text':
+      return text({ name, color, position });
     case 'box':
       return box({ name, color, position });
     case 'cylinder':
@@ -61,11 +67,12 @@ function freshShape(kind: FeatureKind, name: string, color: string, position: Ve
 /** Put a new 1 in shape on a free spot of the floor. */
 export function addShape(
   tree: FeatureTree,
-  kind: FeatureKind,
+  kind: TrayKind,
   unit: Unit,
 ): { tree: FeatureTree; id: string } {
   const item = TRAY.find((t) => t.kind === kind)!;
-  const position = findFreeSpot(tree, IN, unit);
+  const probe = freshShape(kind, item.label, item.color, { x: 0, y: 0, z: 0 });
+  const position = findFreeSpot(tree, kind === 'text' ? widest(probe) : IN, unit);
   const f = freshShape(kind, uniqueName(tree, item.label), item.color, position);
   return { tree: { ...tree, features: [...tree.features, f] }, id: f.id };
 }
@@ -122,19 +129,22 @@ export function moveShape(
 }
 
 function widest(f: Feature): number {
-  switch (f.kind) {
-    case 'box':
-      return Math.max(f.size.x, f.size.y);
-    case 'cylinder':
-    case 'sphere':
-      return f.diameter;
-    case 'cone':
-      return Math.max(f.bottomDiameter, f.topDiameter);
-  }
+  const b = featureBounds(f);
+  return Math.max(b.max.x - b.min.x, b.max.y - b.min.y);
 }
 
 /** The shape's display name (old files may have none). */
 export function shapeName(f: Feature): string {
+  if (f.kind === 'text') return f.text; // letters are named by their word
   if (f.name) return f.name;
+  if (f.kind === 'outline') return 'Drawing';
   return TRAY.find((t) => t.kind === f.kind)?.label ?? 'Shape';
+}
+
+/** Change the word of a letters shape (already cleaned). Same shape, new word. */
+export function setText(tree: FeatureTree, id: string, word: string): FeatureTree {
+  const f = tree.features.find((x) => x.id === id);
+  return f && f.kind === 'text' && f.text !== word
+    ? replaceFeature(tree, { ...f, text: word })
+    : tree;
 }

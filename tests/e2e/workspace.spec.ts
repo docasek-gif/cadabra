@@ -51,7 +51,13 @@ async function dragTo(page: Page, id: string, tx: number, ty: number) {
     if (Math.abs(f.position.x - tx) < 0.01 && Math.abs(f.position.y - ty) < 0.01) return;
     const h = await page.evaluate((fid) => {
       const t = (window.__cadabraWs as Hook).tree().features.find((s) => s.id === fid)!;
-      return t.kind === 'box' ? t.size.z : t.kind === 'sphere' ? t.diameter : t.height;
+      return t.kind === 'box'
+        ? t.size.z
+        : t.kind === 'sphere'
+          ? t.diameter
+          : t.kind === 'text'
+            ? t.thickness
+            : t.height;
     }, id);
     const z = f.position.z + h / 2;
     const a = await page.evaluate(

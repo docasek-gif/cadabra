@@ -8,15 +8,22 @@
 // buildTree() never throws. Any problem becomes a FeatureError naming the shape.
 import {
   draw,
+  drawCircle,
   getOC,
   makeBaseBox,
   makeCylinder,
   makeSphere,
   measureVolume,
+  textBlueprints,
   type Shape3D,
 } from 'replicad';
 import type { Feature, FeatureTree } from '../model/featureTree';
-import { MESSAGES, validateTree, type FeatureError } from '../model/validate';
+import { counterClockwise } from '../model/outline';
+import { FONT_CAP_HEIGHT, FONT_UNITS_PER_EM } from '../model/fontMetrics';
+import { fontSizeFor } from '../model/text';
+import { advanceWidth, FONT_FAMILY, fontInstalled } from './font';
+import { MESSAGES, type FeatureError } from '../model/validate';
+import { validateTreeFull } from '../model/validateContent';
 
 export interface MeshData {
   vertices: Float32Array; // x, y, z for each point (mm)
@@ -91,6 +98,42 @@ function makeCone(f: Extract<Feature, { kind: 'cone' }>): Shape3D {
   return pen.close().sketchOnPlane('XZ').revolve([0, 0, 1]) as Shape3D;
 }
 
+/** The letters, standing up from z = 0, centered on x = 0 and (capital height) on y = 0. */
+function makeLetters(f: Extract<Feature, { kind: 'text' }>): Shape3D {
+  if (!fontInstalled()) throw new Error('the letters font is not loaded');
+  const fontSize = fontSizeFor(f.size);
+  const width = advanceWidth(f.text, fontSize);
+  const capMm = (FONT_CAP_HEIGHT / FONT_UNITS_PER_EM) * fontSize;
+  const blueprints = textBlueprints(f.text, {
+    fontSize,
+    fontFamily: FONT_FAMILY,
+    startX: width / 2,
+    startY: -capMm / 2,
+  });
+  // replicad frees the pieces it makes for the letters by itself once the browser's
+  // garbage collector runs (it needs a moment between builds; the worker has one).
+  return blueprints.sketchOnPlane('XY').extrude(f.thickness) as Shape3D;
+}
+
+/** A drawn outline pulled up. The outline is relative to the shape's position. */
+function makeOutline(f: Extract<Feature, { kind: 'outline' }>): Shape3D {
+  const shape = counterClockwise(f.shape);
+  if (shape.type === 'circle') {
+    return drawCircle(shape.radius).sketchOnPlane('XY').extrude(f.height) as Shape3D;
+  }
+  const last = shape.segs.length - 1;
+  let pen = draw(shape.start);
+  shape.segs.forEach((seg, i) => {
+    // The last side ends where the path started; close() joins them up.
+    if (i === last) {
+      pen = seg.t === 'curve' ? pen.threePointsArcTo(seg.to, seg.via) : pen;
+      return;
+    }
+    pen = seg.t === 'curve' ? pen.threePointsArcTo(seg.to, seg.via) : pen.lineTo(seg.to);
+  });
+  return pen.close().sketchOnPlane('XY').extrude(f.height) as Shape3D;
+}
+
 /** One feature as a kernel shape, already moved into place. */
 function makeShape(f: Feature): Shape3D {
   const { x, y, z } = f.position;
@@ -104,6 +147,10 @@ function makeShape(f: Feature): Shape3D {
       return makeSphere(f.diameter / 2).translate(x, y, z + f.diameter / 2);
     case 'cone':
       return makeCone(f).translate(x, y, z);
+    case 'text':
+      return makeLetters(f).translate(x, y, z);
+    case 'outline':
+      return makeOutline(f).translate(x, y, z);
   }
 }
 
@@ -189,7 +236,7 @@ export type ShapeResult =
  * and must `.delete()` it.
  */
 export function buildShape(tree: FeatureTree): ShapeResult {
-  const invalid = validateTree(tree);
+  const invalid = validateTreeFull(tree);
   if (invalid.length > 0) return { ok: false, errors: invalid };
 
   const solids: { feature: Feature; shape: Shape3D }[] = [];
