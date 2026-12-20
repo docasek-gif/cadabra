@@ -2,6 +2,8 @@
 // Not part of the normal test run, so ordinary runs never rewrite the images.
 import { expect, test, unlockDraw } from './fixtures';
 import { box, emptyTree, sphere } from '../../src/model/featureTree';
+import { cylinder, type Feature } from '../../src/model/featureTree';
+import { featureCenter } from '../../src/model/geometry';
 import { pencilCup } from '../../src/model/samples';
 import { newProject, projectToFile } from '../../src/project/project';
 import { add, dragTo, press, shapes, stepNum } from '../helpers/lessonUi';
@@ -600,4 +602,121 @@ test('Polish 1a teen part: a hexagon cut through a block', async ({ page }) => {
   await page.getByRole('button', { name: '3D', exact: true }).click();
   await page.waitForTimeout(800);
   await page.screenshot(shot('polish1a-teen-polygon-cut'));
+});
+
+// --- Polish 1b: turning shapes -----------------------------------------------------------
+
+async function openKid(page: import('@playwright/test').Page, name: string, features: Feature[]) {
+  await page.goto('./');
+  await openFile(page, name, { version: 1, features });
+  await expect
+    .poll(() => page.evaluate(() => window.__cadabraWs?.snapshot().model?.volume ?? 0), {
+      timeout: 90_000,
+    })
+    .toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Reset view', exact: true }).click();
+  await page.waitForTimeout(600);
+}
+
+const P1B_IN = 25.4;
+
+test('Polish 1b kid: Turn open on a tipped box', async ({ page }) => {
+  await openKid(page, 'Tipped box', [
+    box({
+      name: 'Box',
+      color: 'orange',
+      size: { x: P1B_IN, y: P1B_IN, z: 2 * P1B_IN },
+      rot: { x: 45, y: 0, z: 0 },
+    }),
+  ]);
+  await page.getByTestId('chip').filter({ hasText: 'Box' }).click();
+  await page.getByTestId('turn-button').click();
+  await expect(page.getByTestId('turn-value-x')).toHaveText('45°');
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('polish1b-kid-turn-tipped-box'));
+});
+
+test('Polish 1b kid: a tube laid down next to a box', async ({ page }) => {
+  await openKid(page, 'Laid down', [
+    box({ name: 'Box', color: 'blue', size: { x: P1B_IN, y: P1B_IN, z: P1B_IN } }),
+    cylinder({
+      name: 'Tube',
+      color: 'green',
+      diameter: P1B_IN,
+      height: 3 * P1B_IN,
+      position: { x: 0.75 * P1B_IN, y: 0, z: 0 },
+    }),
+  ]);
+  await page.getByTestId('chip').filter({ hasText: 'Tube' }).click();
+  await page.getByTestId('turn-button').click();
+  await page.getByTestId('lay-down').click();
+  await expect(page.getByTestId('lay-down')).toHaveText('Stand it up');
+  await page.getByTestId('turn-done').click();
+  await expect
+    .poll(() => page.evaluate(() => window.__cadabraWs?.snapshot().model?.bounds?.max[2] ?? 0), {
+      timeout: 60_000,
+    })
+    .toBeLessThan(P1B_IN + 0.01);
+  await page.getByRole('button', { name: 'Reset view', exact: true }).click();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('polish1b-kid-laid-down'));
+});
+
+/** A 2½ × 2½ × 1 in block with a tipped, spun tube hole through it. */
+function blockWithTurnedHole(): Feature[] {
+  const solid = box({
+    name: 'Block',
+    color: 'purple',
+    size: { x: 2.5 * P1B_IN, y: 2.5 * P1B_IN, z: P1B_IN },
+  });
+  const hole0 = cylinder({
+    name: 'Hole',
+    mode: 'hole',
+    diameter: 0.75 * P1B_IN,
+    height: 3 * P1B_IN,
+    rot: { x: 60, y: 0, z: -60 },
+  });
+  // Its middle at the block's middle.
+  const dz = featureCenter(solid).z - featureCenter(hole0).z;
+  return [solid, { ...hole0, position: { ...hole0.position, z: hole0.position.z + dz } }];
+}
+
+test('Polish 1b kid: a turned hole through a block', async ({ page }) => {
+  await openKid(page, 'Turned hole', blockWithTurnedHole());
+  await page.getByTestId('chip').filter({ hasText: 'Hole' }).click();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('polish1b-kid-turned-hole'));
+});
+
+test('Polish 1b kid: the print sheet of a turned model', async ({ page }) => {
+  await openKid(page, 'Turned hole', blockWithTurnedHole());
+  await page.getByTestId('print-button').click();
+  await expect(page.getByTestId('print-ready')).toBeVisible({ timeout: 60_000 });
+  await page.waitForTimeout(500);
+  await page.screenshot(shot('polish1b-print-turned'));
+});
+
+test('Polish 1b teen: Turn part in the Check tab', async ({ page }) => {
+  const t = deskOrganizer(true);
+  await openTeen(page, { ...t, turn: { x: 90, y: 0, z: 0 } });
+  await page.getByRole('button', { name: 'Check', exact: true }).click();
+  await expect(page.getByTestId('turn-part')).toBeVisible();
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const b = window.__cadabraTeen?.snapshot().model?.bounds;
+          return b ? b.max[1] - b.min[1] : 0;
+        }),
+      { timeout: 60_000 },
+    )
+    .toBeCloseTo(2 * P1B_IN, 1);
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  await expect(page.getByTestId('check-ok')).toBeVisible({ timeout: 60_000 });
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('polish1b-teen-turn-part'));
 });
