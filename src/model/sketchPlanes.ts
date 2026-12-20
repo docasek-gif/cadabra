@@ -11,7 +11,7 @@ export interface PlaneChoice {
 
 /** The three base planes, in the order they are offered. */
 export const PLANE_CHOICES: readonly PlaneChoice[] = [
-  { plane: 'top', title: 'Top', hint: 'flat, like the floor · seen from above' },
+  { plane: 'top', title: 'Top', hint: 'lying flat, like the floor' },
   { plane: 'front', title: 'Front', hint: 'standing up, facing you' },
   { plane: 'right', title: 'Right', hint: 'standing up, facing right' },
 ];

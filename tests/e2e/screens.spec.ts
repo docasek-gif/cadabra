@@ -12,6 +12,7 @@ import { addPremade } from '../../src/model/sketchEdit';
 import { BASE_PLANES } from '../../src/model/sketchGeom';
 import type { SketchPlane } from '../../src/model/teenTypes';
 import { cut, extrude, ok, rectSketch, teenTree } from '../helpers/teen';
+import { circleSketch } from '../helpers/teen';
 
 test.setTimeout(120_000);
 
@@ -719,4 +720,91 @@ test('Polish 1b teen: Turn part in the Check tab', async ({ page }) => {
   await page.mouse.move(5, 5);
   await page.waitForTimeout(800);
   await page.screenshot(shot('polish1b-teen-turn-part'));
+});
+
+// ---- Polish 1c: sketch planes (teen) ----
+
+type P1CHook = NonNullable<Window['__cadabraTeen']>;
+const P1C_IN = 25.4;
+
+async function p1cClickSketch(page: import('@playwright/test').Page, x: number, y: number) {
+  const p = await page.evaluate(
+    ([a, b]) => (window.__cadabraTeen as P1CHook).sketchPoint(a!, b!),
+    [x, y],
+  );
+  await page.mouse.click(p!.x, p!.y);
+}
+
+async function p1cClickModel(
+  page: import('@playwright/test').Page,
+  x: number,
+  y: number,
+  z: number,
+) {
+  const p = await page.evaluate(
+    ([a, b, c]) => (window.__cadabraTeen as P1CHook).screenPoint(a!, b!, c!),
+    [x, y, z],
+  );
+  await page.mouse.click(p!.x, p!.y);
+}
+
+test('Polish 1c teen: the plane choice when starting a sketch', async ({ page }) => {
+  await openTeen(page, deskOrganizer(true));
+  await page.getByTestId('tool-sketch').click();
+  await expect(page.getByTestId('plane-face')).toBeEnabled();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('polish1c-plane-choice'));
+});
+
+test('Polish 1c teen: a sketch on the Front plane', async ({ page }) => {
+  await openTeen(page, deskOrganizer(true));
+  await page.getByTestId('tool-sketch').click();
+  await page.getByTestId('plane-front').click();
+  await expect(page.getByTestId('where-chip')).toContainText('on the Front plane');
+  await page.keyboard.press('r');
+  await p1cClickSketch(page, 0.5 * P1C_IN, 0.5 * P1C_IN);
+  await p1cClickSketch(page, 3 * P1C_IN, 1.5 * P1C_IN);
+  await page.keyboard.press('v');
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('polish1c-front-sketch'));
+});
+
+test('Polish 1c teen: a sketch on a face', async ({ page }) => {
+  await openTeen(page, deskOrganizer(true));
+  await page.getByTestId('tool-sketch').click();
+  await page.getByTestId('plane-face').click();
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  await p1cClickModel(page, 3.5 * P1C_IN, 1.75 * P1C_IN, 1 * P1C_IN);
+  await expect(page.getByTestId('where-chip')).toContainText('on a right face');
+  await expect(page.getByTestId('sketch-face')).toHaveCount(1);
+  await page.keyboard.press('c');
+  await p1cClickSketch(page, 1.75 * P1C_IN, 1 * P1C_IN);
+  await p1cClickSketch(page, 2.1 * P1C_IN, 1 * P1C_IN);
+  await page.keyboard.press('v');
+  // Turned back to 3D, so the face is seen on the part.
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('polish1c-face-sketch'));
+});
+
+test('Polish 1c teen: tapping a curved face', async ({ page }) => {
+  await openTeen(
+    page,
+    teenTree(
+      circleSketch('s1', 0, 0, P1C_IN, BASE_PLANES.top, { base: 'top' }, 'Sketch 1'),
+      extrude('x1', 's1', 2 * P1C_IN),
+    ),
+  );
+  await page.getByTestId('tool-sketch').click();
+  await page.getByTestId('plane-face').click();
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  const a = -Math.PI / 3;
+  await p1cClickModel(page, 0.995 * P1C_IN * Math.cos(a), 0.995 * P1C_IN * Math.sin(a), P1C_IN);
+  await expect(page.getByTestId('pick-panel').getByRole('alert')).toContainText('curved');
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('polish1c-curved-face'));
 });

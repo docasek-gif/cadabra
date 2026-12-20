@@ -836,6 +836,12 @@
   fill: rgba(47, 111, 228, 0.14);
   stroke: none;
 }
+.sk-face-edge {
+  fill: none;
+  stroke: var(--tw-blue);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
 .tree-sfx.sfx-plane {
   color: var(--tw-muted);
 }
