@@ -5,31 +5,30 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 ## Current milestone
 
-**Milestones 1–8: complete** (kid mode v1 = M1–M7; teen sketch and features = M8; tags `m2-done` … `m8-done`; merged to `main` locally, NOT pushed).
-**Polish 1: complete** (tags `polish1a-done` … `polish1d-done`, `polish1-done`). **STOPPED: waiting for the owner.** Milestone 9 is NOT to be started.
-**Fix pass 1: done on branch `fix-1`** (finished teen sketches stay visible and tappable; every sketch line can be sized; a length can be typed while drawing a line). See "Fix pass 1" below. Merge/tag `fix1-done` is the coordinator's step; NOT pushed.
+**Done:** Milestones 1–8 (tags `m2-done` … `m8-done`), Polish 1 (`polish1a-done` … `polish1-done`), the Linux CI fix, and Fix pass 1 (`fix1-done`; see "Fix pass 1" below). All merged into `main` locally. Nothing from these has been pushed.
 
-**Owner update (latest; overrides any earlier "keep working through the milestones" instruction): stop after Polish 1.** Finish 1c and 1d as planned, tag `polish1-done`, write the short plain-English report, then STOP and wait for the owner. Do NOT start Milestone 9 (or 10–12).
+**STOPPED before Milestone 9 so the owner can restart Claude Code on the new version.** Start M9 when the owner says to go. The plan below replaces all earlier stop rules.
 
-**Owner's plan (given while away, Saturday night): After m8-done: Polish 1 (below), tag polish1-done, then STOP and wait for the owner. Do NOT start Milestone 9.** Finish M8 completely first (gate, merge, tag `m8-done`, update CLAUDE.md); don't rush or interrupt it.
-Polish 1 = branch `polish-1`, same rules as every milestone (subagents with the model set explicitly, full gate, zoom into screenshots, merge and tag only when green, no pushing, stay inside `C:\CADabra`, two failed attempts → "Blocked"):
+### Owner's plan for the rest of the build (Monday 2026-12-21)
 
-1. Rotation (`opus`, extra care), kid and teen: three −/+ rows (tip forward/back, tip left/right, spin), 15° steps, a "Lay it down" button for quick 90° turns. Rotation stored as plain numbers per shape; old files keep opening (migrate with a test if the format needs a version bump). Each step = one undo step, autosaved. Works with the hole rule, print check, flat-on-the-bed and STL/3MF export (a rotated shape's lowest point sits on the plate). Tests incl. print files of rotated shapes.
-2. Lay on a face (`opus`): "Stick to a face": tap a face of another shape and the selected shape sits on it, turned to match (on a tube or cone, the curved side at the tapped spot). Tests + screenshot (e.g. a letter or box on the side of a tube). Also investigate bending letters around a tube: build it only if it reliably gives closed, printable meshes; otherwise don't, and write the findings under "Decisions made while owner was away".
-3. Premade flat shapes (`sonnet`), in kid Draw and the teen sketch: triangle, square, rectangle, pentagon, hexagon, octagon. Tap one, it's placed at a default size, drag to size (quarter-inch snapping in kid mode); it becomes an ordinary closed outline that can be pulled up, edited and undone.
-4. Sketch planes (`opus`, teen only): starting a sketch offers Front, Top and Right planes, plus "sketch on a face" for flat faces; add only what M8 didn't already do. Kid Draw stays on the floor.
+**Plan:** run M9, M10, M11, M12 in order, straight through, without stopping between milestones. Stop only when all are done, or when the owner stops you.
 
-When all four are done and the gate is green (lint, typecheck, unit, Playwright Chromium + WebKit repeated runs, build; screenshots zoomed in and compared): merge, tag `polish1-done`, update CLAUDE.md, write a short plain-English report of what works and what's left, then STOP.
+**Scope changes:**
 
-**Owner's safety rules for Polish 1 (Cadabra runs smoothly and must not be broken):**
+- M11 = LIGHT sketch constraints: lengths, angles, horizontal/vertical, parallel/perpendicular, equal length. Not the full SolidWorks set. Every line must stay sizeable, and if something can't be sized, say why in plain words.
+- M12 = plain error button only: "Something went wrong", save an error report file from the local error log. NO AI fix loop, no network calls.
 
-- Four separate branches, one at a time, lowest risk first: (3) premade flat shapes → `polish-1a`, tag `polish1a-done`; (1) rotation → `polish-1b`, `polish1b-done`; (4) sketch planes → `polish-1c`, `polish1c-done`; (2) lay on a face → `polish-1d`, `polish1d-done`. Each gated, merged and tagged on its own. If one fails twice: leave it unmerged, write it under "Blocked", carry on with the rest. `polish1-done` goes on `main` after the last one.
-- Do not change, skip or loosen any existing test. All current tests must pass unchanged.
-- Anything with no rotation comes out exactly as before: tests that a model saved without rotation builds with the same volume and the same STL/3MF as on `m8-done`. Rotation defaults to zero.
-- Files saved by earlier versions must still open: keep sample project files from m3 to m8 as test fixtures and add a test that opens them.
-- Kid screens stay as they are. New controls appear only when a shape is selected; nothing in the lessons changes.
-- Re-measure speed and download size; stop and report if either gets noticeably worse.
-- Every merge is tagged so a bad one can be undone. Never rewrite or delete existing tags or history.
+**Models:** pick the best model for each job; quality comes first. `opus` for planning, engine/geometry work, file-format changes, mode switching, constraints, and any failing test. `sonnet` is fine for simple UI and wiring if judged just as good. Set the model explicitly for every subagent and note the choice here.
+
+**Parallel work:** where work is truly independent, run up to 3 subagents at once, each in its own git worktree (e.g. M12 alongside M9, STEP export early, M9 split into two feature groups). Never in parallel on the same files or on the sketch/feature-tree code. Merge one at a time, with the gate after each. (Worktrees stay inside `C:\CADabra`, in the git-ignored `.tmp-old/`; check that lint and tests don't pick them up, and that two browser-test runs don't share port 4173.)
+
+**Testing (faster gate):** per milestone, run lint, typecheck, unit tests, build, and the full browser suite (Chromium + WebKit) TWICE, plus screenshots zoomed in and compared. Repeat 5x only tests that have flaked before. At the very end, after M12, run one full 5x browser pass before pushing. Run Chromium and WebKit in parallel if the machine allows.
+
+**Rules that stay:** one branch per milestone, merge and tag `mN-done` only when green; never change, skip or loosen existing tests; files saved by older versions must still open; old models build the same; kid screens and lessons stay as they are unless a milestone requires it; stay inside `C:\CADabra`; no new dependencies beyond the approved list without writing why under "Decisions made while owner was away"; no analytics, accounts or runtime network calls. Two failed attempts on a milestone = leave it unmerged, write it under "Blocked", and continue with the next milestone that doesn't depend on it.
+
+**At the end:** final 5x browser pass, then write a short plain-English report in this file: what works, what's blocked, what the owner should test. Do NOT push to GitHub: the owner will say when. Then STOP.
+
+**If the PC has to shut down:** when the owner presses Esc and asks, commit work in progress as "WIP:" on the current branch and update the progress list in this file.
 
 **M8 progress (keep current; a fresh session picks up from here):**
 
@@ -57,7 +56,7 @@ When all four are done and the gate is green (lint, typecheck, unit, Playwright 
   - Code: `model/stick.ts` (which face was tapped, the turn, where it sits; pure, no view), `geometry.ts` additions (`positionForFrame`, `containsTest`, `surfaceFacing`), `text.ts` `letterBoxes`, `view/Viewer.ts` `pickModelAll` (every model-mesh hit under the finger), `view/Interaction.ts` (a tap while sticking goes to the stick, no drag), `view/colorize.ts` (seam colors, see decision), `workspace/Workspace.tsx`, `PropertiesPanel.tsx`, `StickIcon.tsx`, `stick.css`.
   - Tests (new files only): `tests/unit/stick.test.ts` (23: every face of a box, a turned box, a tube side every 7°, tube top, a lying tube, cone slant, ball, drawn outline, words, holes, can't stick to itself, only position/rot change, one undo step + journal + save), `tests/unit/stickEngine.test.ts` (7, real kernel: a box at 8 spots round a tube, flush on box faces, cone and ball, words on a tube, a hole through a tube wall and the pencil cup wall — one piece, no floating/pieces warning, closed STL/3MF, STL min z = 0 — plus 40 random sticks on random, sometimes turned, targets), `tests/unit/stickColors.test.ts` (4: seam colors; fails without the fix), `tests/e2e/stick.spec.ts` (3 × 2 browsers: box onto a tube side + Undo/Redo/reload; "Hi" on a tube; cancel and notes), 4 `polish1d-*` screenshots (block added at the end of `screens.spec.ts`).
   - Bending letters around a tube: investigated, **not built** (see the `Polish 1d:` decisions).
-- **Polish 1 is complete: tagged `polish1-done` on `main`. STOPPED, waiting for the owner.** Do NOT start Milestone 9 until the owner says so. Nothing has been pushed since Milestone 2 (the owner decides when to push).
+- **Polish 1 is complete: tagged `polish1-done` on `main`.**
 
 **Still for the owner (real-world checks Claude can't do):**
 
@@ -71,22 +70,7 @@ When all four are done and the gate is green (lint, typecheck, unit, Playwright 
 
 **Polish list (seen in review, not blocking):** the "You did it!"/step card can cover the top of tall models (the view isn't shifted for it); in the Wall hook lesson's drawing screen the card still says "Tap Draw"; a teacher-file build shows "Ready to print" mid-steps while lessons hide it; no "do this lesson again" for a finished lesson; build tiles on Home use a shape icon unrelated to the build (M4 note).
 M6 review: the first hand-in passed every test but its screenshot showed letters with no top faces (overlapping outlines in the font → open meshes, also in STL/3MF). Sent back once; fixed in the font with tests that fail on the old font. Lesson: always zoom into screenshots, tests can miss what a kid sees.
-The owner is away and asked Claude to work alone (now only through Polish 1, then stop; see the owner update above), one branch per
-milestone, merging to `main` and tagging `mN-done` only when unit + Playwright tests and the
-build pass. **Do not push until the owner says so.** Rules for working alone: if something
-still fails after two honest fix attempts, stop and write it under "Blocked"; record choices
-under "Decisions made while owner was away"; stay inside `C:\CADabra` (no worktrees outside it).
-
-**Working method from Milestone 4 on (owner's instruction, to save usage):** the main session only
-coordinates and checks; subagents write the milestone code, with the model set explicitly:
-M4, M5, M7, M12 → `sonnet`; M6 → `sonnet` (told to take extra care and test hard); M8, M10, M11 →
-`opus`; M9 → `opus` writes a short plan, then `sonnet` implements; fixing a blocked or repeatedly
-failing test → `opus`. The coordinator gives a full brief (SPEC goals, mockups, CLAUDE.md, all
-rules), then re-runs the whole gate itself (lint, typecheck, unit, Playwright Chromium + WebKit,
-build) and compares screenshots with the mockups before merging and tagging. A failed gate goes
-back to the same kind of subagent once more; after two failed attempts → "Blocked". If a
-subagent's model can't be set, stop and write that under "Blocked" (never do the work in the
-main session instead).
+**Working method:** the main session only coordinates and checks; subagents write the code. The coordinator gives a full brief (SPEC goals, mockups, this file, all rules), then re-runs the gate itself before merging and tagging. A failed gate goes back to a subagent once more; after two failed attempts → "Blocked". If a subagent's model can't be set, write that under "Blocked". Record choices under "Decisions made while owner was away". Models, parallel work, testing and pushing: see "Owner's plan" above.
 
 ## Rules
 
@@ -433,6 +417,7 @@ Owner's bugs (teen sketch), branch `fix-1`: (a) a finished sketch was invisible 
 - Tests (all new files; no existing test changed): `tests/unit/fix1Sketch.test.ts` (19: the owner's shape reproduced, other sizes kept, triangles/pentagons/rectangles, flat and upright sides, distances from the origin, refusals with reasons, speed), `tests/unit/fix1Show.test.ts` (8: when finished sketches show), `tests/e2e/fix1.spec.ts` (5 tests × Chromium + WebKit: the owner's shape in the browser, a line that can't be sized, typing lengths while drawing incl. the closing line, finished sketch visible/tap/double-click/reload/extrude/switch off/rollback/Check tab, tapping a face under a finished sketch). The reproductions failed before the fix: the unit test with "refused: That size is already set by the other sizes." (3 of 4 at the time), and on a build of `main` (b1f4e96, temporary worktree under `.tmp-old/`, removed) the browser test found no tag for the 4th side and the finished-sketch test found no drawn sketch.
 - Gate on `fix-1`: lint, typecheck, prettier check clean; `npm test` 692/692 (47 files; `sameOutput` and `oldFiles` unchanged and passing); `npm run build` OK; `npm run test:e2e` twice, 192/192 both times (Chromium + WebKit); `fix1.spec` 5× in both browsers 50/50.
 - Known limits: the corner that bends is the one that moves the shape least; on an odd shape it could, rarely, make the outline cross itself (the existing sketch check then reports it). "Can this line bend?" only looks at that line's own shape. If no corner can bend, the old Polish 1a fallback (equal sides follow) may still change sides that had the same length. Double-click to edit works with a mouse; on a tablet, tap the sketch and use "Edit sketch".
+- Coordinator's gate on `372ede2`: lint, typecheck, prettier, 692 unit, build, 5/5 e2e runs (192/192); no test lines removed; screenshots compared. Merged into `main`, tagged `fix1-done`, NOT pushed.
 
 ## Blocked
 
