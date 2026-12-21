@@ -1,7 +1,8 @@
 // @vitest-environment node
 // Milestone 9b with the real CAD kernel: holes, patterns, circular patterns and mirrors. Exact
 // volumes, printable files, copies that follow earlier edits, plain refusals, picks on copies.
-import { beforeAll, describe, expect, test } from 'vitest';
+import { getOC } from 'replicad';
+import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { buildTree, heapBytes } from '../../src/engine/core';
 import { exportTree } from '../../src/engine/printCore';
 import type { FeatureTree } from '../../src/model/featureTree';
@@ -591,12 +592,30 @@ describe('robustness', () => {
     expect(refused).toBeGreaterThan(3);
   }, 240_000);
 
-  test('memory stays flat over many rebuilds', async () => {
-    const t = mirror(
+  const busy = () =>
+    mirror(
       pattern(hole(block(60, 30), [[5, 5]]), ['h1'], row('right', 5, 10)),
       ['x1', 'h1', 'p1'],
       'right',
     );
+
+  test('every shape handed to the kernel in a list is let go again', () => {
+    // A list's Append returns a handle of its own. Kept, it leaks the shape: a few hundred
+    // rebuilds before the heap grows, so the test below alone could miss it.
+    const list = getOC().NCollection_List_TopoDS_Shape.prototype;
+    const spy = vi.spyOn(list, 'Append');
+    try {
+      vol(busy());
+      const handles = spy.mock.results.map((r) => r.value as { isDeleted(): boolean });
+      expect(handles.length).toBeGreaterThan(10);
+      expect(handles.filter((h) => !h.isDeleted())).toHaveLength(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('memory stays flat over many rebuilds', async () => {
+    const t = busy();
     const run = async (n: number) => {
       for (let i = 0; i < n; i++) {
         vol(change(t, 'h1', { d: 3 + (i % 5) * 0.3 }));
@@ -605,7 +624,7 @@ describe('robustness', () => {
     };
     await run(10);
     const before = heapBytes();
-    await run(25);
+    await run(60);
     expect((heapBytes() - before) / 1024 / 1024).toBeLessThan(6);
   }, 120_000);
 });

@@ -91,8 +91,9 @@ function combineAll(part: Shape3D, tools: Shape3D[], cuts: boolean): Shape3D {
   const base = new oc.NCollection_List_TopoDS_Shape();
   const list = new oc.NCollection_List_TopoDS_Shape();
   try {
-    base.Append(part.wrapped);
-    tools.forEach((t) => list.Append(t.wrapped));
+    // Append hands back its own handle to the shape: kept, it would never leave memory.
+    base.Append(part.wrapped).delete();
+    tools.forEach((t) => list.Append(t.wrapped).delete());
     op.SetArguments(base);
     op.SetTools(list);
     op.Build();
