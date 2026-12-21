@@ -11,6 +11,8 @@ import { deleteEntities, removeDim, setDim, type NewDim } from '../model/sketchE
 import { BASE_PLANES, faceSide, planeOnFace, planeY } from '../model/sketchGeom';
 import { CURVED_FACE_NOTE, PLANE_CHOICES } from '../model/sketchPlanes';
 import { sketchStatus } from '../model/sketchSolve';
+import { shownSketches, sketchesBox } from '../model/sketchShow';
+import { sketchTags } from '../model/sketchTags';
 import { newSketch } from '../model/sketchEdit';
 import {
   defaultSketchFor,
@@ -44,7 +46,7 @@ import { noteSettled } from '../project/session';
 import { presetById } from '../print/presets';
 import { checkPrintable, EMPTY_ANALYSIS } from '../print/rules';
 import type { Mode, Unit } from '../state/settings';
-import { formatLength } from '../model/units';
+import { formatLength, parseLength } from '../model/units';
 import { ModelView } from '../view/ModelView';
 import type { Viewer } from '../view/Viewer';
 import { CubeLogo, RedoIcon, UndoIcon, PlusIcon, MinusIcon } from '../components/Icons';
@@ -57,7 +59,8 @@ import { ShapeIcon } from '../workspace/ShapeIcons';
 import { TurnControls } from '../workspace/TurnControls';
 import { layDown, rotOf, stepRot, straighten, turnTree, withoutTurn } from '../model/rotation';
 import { PlanesOverlay, SketchOverlay } from './SketchOverlay';
-import { SketchPanel } from './SketchPanel';
+import { SketchPanel, type DrawLength } from './SketchPanel';
+import { DoneSketches, doneSketchAt } from './DoneSketches';
 import {
   ArcIcon,
   CircleIcon,
@@ -193,6 +196,10 @@ export default function TeenWorkspace({
   const [keysOpen, setKeysOpen] = useState(false);
   const [noteShown, setNoteShown] = useState(notice ?? null);
   const [check, setCheck] = useState<PrintCheck>({ status: 'checking' });
+  // Fix 1: a length typed for the next line while the Line tool is drawing.
+  const [lenText, setLenText] = useState('');
+  const [lenBad, setLenBad] = useState(false);
+  const lenInput = useRef<HTMLInputElement>(null);
   const interaction = useRef<SketchInteraction | null>(null);
   const [sketchIt, setSketchIt] = useState<SketchInteraction | null>(null);
   const settled = useRef(false);
@@ -221,9 +228,28 @@ export default function TeenWorkspace({
 
   const sketch = mode.kind === 'sketch' ? findSketch(tree, mode.id) : null;
   const status = useMemo(() => (sketch ? sketchStatus(sketch) : null), [sketch]);
+  const tags = useMemo(
+    () => (sketch && status ? sketchTags(sketch, status) : undefined),
+    [sketch, status],
+  );
+  const typedMm = (() => {
+    const mm = lenText.trim() ? parseLength(lenText, unit) : null;
+    return mm !== null && mm > 0 ? mm : null;
+  })();
 
-  const live = useRef({ tree, mode, tool, unit, sketch, shapeKind });
-  live.current = { tree, mode, tool, unit, sketch, shapeKind };
+  // Fix 1: finished sketches stay drawn (and can be tapped) until a feature uses them. Not in
+  // the Check tab: there the part is shown turned for the print bed.
+  const failedIds = engine.errors.map((e) => e.featureId).join('|');
+  const doneSketches = useMemo(
+    () =>
+      mode.kind === 'sketch' || mode.kind === 'check'
+        ? []
+        : shownSketches(shownTree, new Set(failedIds.split('|').filter(Boolean))),
+    [shownTree, failedIds, mode.kind],
+  );
+
+  const live = useRef({ tree, mode, tool, unit, sketch, shapeKind, typedMm, doneSketches });
+  live.current = { tree, mode, tool, unit, sketch, shapeKind, typedMm, doneSketches };
 
   const setMode = (m: WsMode) => {
     setWsMode(m);
@@ -344,6 +370,11 @@ export default function TeenWorkspace({
       },
       note: (t) => setNote(t),
       changed: () => setTick((n) => n + 1),
+      typedLength: () => live.current.typedMm,
+      typedUsed: () => {
+        setLenText('');
+        setLenBad(false);
+      },
     });
     interaction.current = it;
     setSketchIt(it);
@@ -372,7 +403,50 @@ export default function TeenWorkspace({
     setTool(t);
     interaction.current?.reset();
     setNote(null);
+    setLenText('');
   };
+
+  // Fix 1: the "Next line" length box shows while a line is being drawn.
+  const chainOn =
+    mode.kind === 'sketch' && tool === 'line' && (sketchIt?.preview.placed.length ?? 0) > 0;
+  useEffect(() => {
+    if (!chainOn) {
+      setLenText('');
+      setLenBad(false);
+    }
+  }, [chainOn]);
+  const liveLen = (() => {
+    const p = sketchIt?.preview;
+    const from = p?.placed.at(-1);
+    if (!p || !from || !p.hover) return null;
+    const d = Math.hypot(p.hover[0] - from[0], p.hover[1] - from[1]);
+    return d > 1e-6 ? d : null;
+  })();
+  const drawLength: DrawLength | null = chainOn
+    ? {
+        text: lenText,
+        live: liveLen,
+        bad: lenBad,
+        inputRef: lenInput,
+        onText: (t) => {
+          setLenText(t);
+          setLenBad(false);
+        },
+        onEnter: () => {
+          if (!lenText.trim()) return;
+          if (typedMm === null) {
+            setLenBad(true);
+            return;
+          }
+          track('typed line length');
+          interaction.current?.placeTyped();
+        },
+        onClear: () => {
+          setLenText('');
+          setLenBad(false);
+        },
+      }
+    : null;
 
   const startSketchOn = (plane: SketchPlane, on: PlaneRef) => {
     const id = newId();
@@ -401,7 +475,10 @@ export default function TeenWorkspace({
     if (sk && dependentsOf(editor.tree, sk.id).length === 0)
       setMode({ kind: 'next', sketchId: sk.id });
     else setMode({ kind: 'part' });
-    viewer?.fitToModel();
+    // Fix 1: the finished sketch stays in view (it is drawn until something is made from it).
+    viewer?.fitToModel(
+      sk && dependentsOf(editor.tree, sk.id).length === 0 ? sketchesBox([sk]) : null,
+    );
   };
 
   const onSetDim = (target: NewDim, mm: number) => {
@@ -481,7 +558,7 @@ export default function TeenWorkspace({
     if (k === 'top') viewer.lookFrom({ x: 0, y: 0, z: 1 }, { x: 0, y: 1, z: 0 });
     else if (k === 'front') viewer.lookFrom({ x: 0, y: -1, z: 0 }, { x: 0, y: 0, z: 1 });
     else if (k === 'right') viewer.lookFrom({ x: 1, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
-    else viewer.fitToModel();
+    else viewer.fitToModel(sketchesBox(live.current.doneSketches));
   };
 
   // Picking a plane: a base plane from the panel, or a flat face of the part in the view.
@@ -508,6 +585,33 @@ export default function TeenWorkspace({
       if (viewer.pointerDownHook === hook) viewer.pointerDownHook = null;
     };
   }, [viewer, mode.kind]);
+
+  // Fix 1: a tap on a finished sketch's line picks it; a double-click opens it for editing.
+  // Only while nothing else uses taps on the view (picking a plane or a face keeps its taps).
+  const tapsSketches = mode.kind === 'part' || mode.kind === 'item' || mode.kind === 'next';
+  useLayoutEffect(() => {
+    if (!viewer || !tapsSketches) return;
+    const at = (e: MouseEvent, touch: boolean) =>
+      doneSketchAt(viewer, live.current.doneSketches, e.clientX, e.clientY, touch);
+    const hook = (e: PointerEvent) => {
+      if (e.button !== 0) return false;
+      const id = at(e, e.pointerType !== 'mouse');
+      if (!id) return false;
+      track('pick sketch in view');
+      setMode({ kind: 'item', id });
+      return true;
+    };
+    const dbl = (e: MouseEvent) => {
+      const id = at(e, false);
+      if (id) openSketch(id);
+    };
+    viewer.pointerDownHook = hook;
+    viewer.canvas.addEventListener('dblclick', dbl);
+    return () => {
+      viewer.canvas.removeEventListener('dblclick', dbl);
+      if (viewer.pointerDownHook === hook) viewer.pointerDownHook = null;
+    };
+  }, [viewer, tapsSketches]);
 
   // --- Keyboard -----------------------------------------------------------------------
 
@@ -540,7 +644,12 @@ export default function TeenWorkspace({
           t: 'trim',
         };
         if (map[k]) chooseTool(map[k]);
-        else if (e.key === 'Escape') {
+        else if (/^[0-9.]$/.test(e.key) && live.current.tool === 'line' && lenInput.current) {
+          // Fix 1: typing a number while drawing a line goes into its length box.
+          setLenText(e.key);
+          setLenBad(false);
+          lenInput.current.focus();
+        } else if (e.key === 'Escape') {
           if (
             interaction.current &&
             (interaction.current.preview.placed.length > 0 || interaction.current.pendingDimPoint)
@@ -557,7 +666,7 @@ export default function TeenWorkspace({
           if (sk) commitSketch(deleteEntities(sk, [selection.entity]));
           setSelection(null);
           setAsk(null);
-        } else if (k === 'f') viewer?.fitToModel();
+        } else if (k === 'f') viewer?.fitToModel(sketchesBox(live.current.doneSketches));
         else return;
       } else if (k === 's') setMode({ kind: 'pick' });
       else if (k === 'e') newFeature('extrude');
@@ -659,6 +768,7 @@ export default function TeenWorkspace({
             setAsk(null);
           }}
           onFinish={finishSketch}
+          drawLength={drawLength}
         />
       );
     if (mode.kind === 'feature')
@@ -795,6 +905,27 @@ export default function TeenWorkspace({
           >
             Edit sketch
           </button>
+          {it.kind === 'sketch' && dependentsOf(tree, it.id).length === 0 && (
+            // Fix 1: a finished sketch that nothing is made from yet: what it can become.
+            <div class="make-btns" data-testid="item-make">
+              <p class="muted">Or make it into:</p>
+              {(['extrude', 'cut', 'revolve'] as const).map((k) => (
+                <button
+                  type="button"
+                  key={k}
+                  class="big-choice"
+                  data-testid={`item-${k}`}
+                  onClick={() => newFeature(k, it.id)}
+                >
+                  {k === 'extrude' ? <ExtrudeIcon /> : k === 'cut' ? <CutIcon /> : <RevolveIcon />}
+                  <span>
+                    <strong>{KIND_TITLE[k]}</strong>
+                    <small>{KIND_HINT[k]}</small>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
           <label class="field">
             <strong>Name</strong>
             <input
@@ -1183,7 +1314,12 @@ export default function TeenWorkspace({
                 setAsk(a);
                 setSelection(a.kind === 'entity' ? { entity: a.id } : null);
               }}
+              tags={tags}
+              typed={chainOn ? typedMm : null}
             />
+          )}
+          {viewer && doneSketches.length > 0 && (
+            <DoneSketches viewer={viewer} sketches={doneSketches} activeId={activeId} />
           )}
           {viewer && mode.kind === 'pick' && !mode.face && (
             <PlanesOverlay viewer={viewer} unit={unit} />
