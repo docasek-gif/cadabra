@@ -87,7 +87,34 @@ export function weld(mesh: TriMesh, grid = 1e-4): TriMesh {
       c = remap[t[i + 2]!]!;
     if (a !== b && b !== c && a !== c) tris.push(a, b, c);
   }
-  return { vertices: Float32Array.from(kept), triangles: Uint32Array.from(tris) };
+  return { vertices: Float32Array.from(kept), triangles: Uint32Array.from(dropFolds(tris)) };
+}
+
+/**
+ * Two triangles on the same three points, facing opposite ways, are a fold with nothing in
+ * it. Tiny roundings that meet in a corner leave a few once points are joined, and then the
+ * sides of the fold belong to four triangles. Taking the pair out leaves the surface closed.
+ */
+function dropFolds(tris: number[]): number[] {
+  const seen = new Map<string, number[]>();
+  const gone = new Set<number>();
+  for (let i = 0; i < tris.length; i += 3) {
+    const [a, b, c] = [tris[i]!, tris[i + 1]!, tris[i + 2]!];
+    const low = Math.min(a, b, c);
+    // Starting at the lowest number: the same three points one way round, or the other.
+    const [p, q] = low === a ? [b, c] : low === b ? [c, a] : [a, b];
+    const twins = seen.get(`${low},${q},${p}`);
+    const twin = twins?.pop();
+    if (twin !== undefined) {
+      gone.add(twin).add(i);
+      continue;
+    }
+    const key = `${low},${p},${q}`;
+    const same = seen.get(key);
+    if (same) same.push(i);
+    else seen.set(key, [i]);
+  }
+  return gone.size === 0 ? tris : tris.filter((_, k) => !gone.has(k - (k % 3)));
 }
 
 /** Volume enclosed by the triangles (mm³). Positive when they face outwards. */
