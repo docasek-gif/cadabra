@@ -1058,3 +1058,87 @@ test("Fix 1 teen: a line that can't be sized says why", async ({ page }) => {
   await page.waitForTimeout(800);
   await page.screenshot(shot('fix1-fixed-reason'));
 });
+
+// --- Milestone 9a: fillet, chamfer and shell ------------------------------------------------
+
+/** A 3.5 × 2 × 2 in block, ready to be rounded and hollowed out. */
+const m9Block = () =>
+  teenTree(
+    rectSketch('s1', 3.5 * F1_IN, 2 * F1_IN),
+    extrude('x1', 's1', 2 * F1_IN, { name: 'Extrude 1' }),
+  );
+
+async function m9Tap(page: F1Page, x: number, y: number, z: number) {
+  const p = await f1Point(page, x * F1_IN, y * F1_IN, z * F1_IN);
+  await page.mouse.click(p.x, p.y);
+}
+async function m9Still(page: F1Page) {
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(1200);
+}
+
+test('M9 teen: picking edges for a fillet, with the result', async ({ page }) => {
+  await f1Open(page, 'Desk organizer', m9Block());
+  await page.getByTestId('tool-fillet').click();
+  await expect(page.getByTestId('pick-overlay')).toBeVisible();
+  await m9Still(page);
+  await page.screenshot(shot('m9-fillet-start'));
+  await page.getByTestId('edit-size').fill('0.375');
+  await m9Tap(page, 3.5, 0, 1);
+  await m9Tap(page, 1.75, 0, 2);
+  await m9Tap(page, 3.5, 1, 2);
+  await expect(page.getByTestId('picks-count')).toHaveText('3 edges picked');
+  await m9Still(page);
+  await page.screenshot(shot('m9-fillet'));
+  await page.getByTestId('feature-ok').click();
+  await m9Still(page);
+  await page.screenshot(shot('m9-fillet-done'));
+});
+
+test('M9 teen: a chamfer around the top', async ({ page }) => {
+  await f1Open(page, 'Desk organizer', m9Block());
+  await page.getByTestId('tool-chamfer').click();
+  await expect(page.getByTestId('pick-overlay')).toBeVisible();
+  await m9Tap(page, 1.75, 1, 2);
+  await expect(page.getByTestId('picks-count')).toHaveText('4 edges picked');
+  await m9Still(page);
+  await page.screenshot(shot('m9-chamfer'));
+});
+
+test('M9 teen: a shell, then walls that are too thick', async ({ page }) => {
+  await f1Open(page, 'Desk organizer', m9Block());
+  await page.getByTestId('tool-shell').click();
+  await expect(page.getByTestId('pick-overlay')).toBeVisible();
+  await m9Tap(page, 1.75, 1, 2);
+  await expect(page.getByTestId('picks-count')).toHaveText('1 face picked');
+  await m9Still(page);
+  await page.screenshot(shot('m9-shell'));
+  await page.getByTestId('edit-size').fill('1.5');
+  await expect(page.getByTestId('feature-error')).toBeVisible();
+  await m9Still(page);
+  await page.screenshot(shot('m9-shell-too-thick'));
+});
+
+test('M9 teen: a picked edge that is gone after an earlier change', async ({ page }) => {
+  await f1Open(page, 'Desk organizer', m9Block());
+  await page.getByTestId('tool-fillet').click();
+  await m9Tap(page, 3.5, 1, 2);
+  await expect(page.getByTestId('picks-count')).toHaveText('1 edge picked');
+  await page.getByTestId('feature-ok').click();
+  await page.getByTestId('rollback-bar').focus();
+  await page.keyboard.press('ArrowUp');
+  await page.getByTestId('tool-chamfer').click();
+  await page.getByTestId('edit-size').fill('0.5');
+  await m9Tap(page, 3.5, 1, 2);
+  await expect(page.getByTestId('picks-count')).toHaveText('1 edge picked');
+  await page.getByTestId('feature-ok').click();
+  await page.getByTestId('rollback-bar').focus();
+  await page.keyboard.press('End');
+  await expect(page.getByTestId('fail-banner')).toBeVisible();
+  await m9Still(page);
+  await page.screenshot(shot('m9-edge-gone'));
+  await page.getByTestId('fail-edit').click();
+  await expect(page.getByTestId('picks-lost')).toBeVisible();
+  await m9Still(page);
+  await page.screenshot(shot('m9-edge-gone-fix'));
+});
