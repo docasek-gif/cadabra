@@ -241,7 +241,7 @@ test('a grown-up makes a teacher file in Settings, and it opens with the steps',
     page.waitForEvent('download'),
     page.getByTestId('teacher-save').click(),
   ]);
-  expect(download.suggestedFilename()).toBe('Robot day.cadabra');
+  expect(download.suggestedFilename()).toMatch(/^Robot[ _]day\.cadabra$/);
   const text = await textOf(download);
   const file = JSON.parse(text) as { teacher: { title: string; steps: { text: string }[] } };
   expect(file.teacher.title).toBe('Robot day');

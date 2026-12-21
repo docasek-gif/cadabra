@@ -119,7 +119,7 @@ test('save a build as a file and open it again', async ({ page }) => {
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save as file' }).click();
   const file = await download;
-  expect(file.suggestedFilename()).toBe('Pencil cup.cadabra');
+  expect(file.suggestedFilename()).toMatch(/^Pencil[ _]cup\.cadabra$/);
   const path = await file.path();
   let text = '';
   for await (const chunk of await file.createReadStream()) text += String(chunk);

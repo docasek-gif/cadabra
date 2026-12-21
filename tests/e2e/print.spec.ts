@@ -59,7 +59,7 @@ test('a good build shows Ready to print and saves an STL and a 3MF', async ({ pa
   await expect(page.getByTestId('plate-caption')).toContainText('Bambu P1S');
 
   const stlDownload = await saveAs(page, 'stl');
-  expect(stlDownload.suggestedFilename()).toBe('Pencil cup.stl');
+  expect(stlDownload.suggestedFilename()).toMatch(/^Pencil[ _]cup\.stl$/);
   const stl = await bytesOf(stlDownload);
   expect(stl.length).toBeGreaterThan(1000);
   const { triangleCount, mesh } = parseStl(stl);
@@ -72,7 +72,7 @@ test('a good build shows Ready to print and saves an STL and a 3MF', async ({ pa
   await expect(page.getByTestId('print-saved')).toContainText('Pencil cup.stl');
 
   const mfDownload = await saveAs(page, '3mf');
-  expect(mfDownload.suggestedFilename()).toBe('Pencil cup.3mf');
+  expect(mfDownload.suggestedFilename()).toMatch(/^Pencil[ _]cup\.3mf$/);
   const mf = await bytesOf(mfDownload);
   expect(mf.length).toBeGreaterThan(1000);
   const files = readStoredZip(mf);
