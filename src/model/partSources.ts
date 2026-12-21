@@ -4,14 +4,17 @@
 // the two surfaces it lies between this way, so when an earlier size is edited the same edge
 // is found again at its new place. Pure geometry: no kernel, no kernel face numbers.
 import type { FeatureTree } from './featureTree';
+import { circularMoves, mirrorMove, moveSurface, rowMoves, TOWARD, type NamedMove } from './copies';
 import { shapeFrame } from './geometry';
 import { mulVec } from './rotation';
 import {
   add3,
   arcGeom,
+  BASE_PLANES,
   cross,
   dot,
   len3,
+  planeOnFace,
   pointMap,
   scale3,
   sub3,
@@ -19,17 +22,30 @@ import {
   unit3,
 } from './sketchGeom';
 import { axisLine } from './sketchProfile';
-import { activeItems, findSketch, isFeature } from './teenTree';
+import {
+  activeItems,
+  copiedIds,
+  findSketch,
+  isCopyFeature,
+  isFeature,
+  teenItems,
+} from './teenTree';
 import type {
+  AxisRef,
   ChamferItem,
+  CopyFeature,
+  FaceRef,
   FilletItem,
+  HoleItem,
+  RowStep,
   SketchFeature,
   SketchItem,
   SketchPlane,
   SurfaceSource,
   V3,
 } from './teenTypes';
-import { edgeRefOk } from './refCheck';
+import { MAX_COPIES } from './teenTypes';
+import { edgeRefOk, faceRefOk } from './refCheck';
 
 /** A surface: a flat plane (n·x = d, n = the way it faces), or a round tube side (a point on
  * its axis, the axis direction, the radius; o = 1 facing away from the axis, −1 toward it). */
@@ -275,6 +291,83 @@ function dressedSurfaces(f: FilletItem | ChamferItem, sofar: SourceSurface[]): S
   return out;
 }
 
+// --- Holes and copies (Milestone 9b) --------------------------------------------------------
+
+/** The plane a picked flat face lies on now, going by what made it. */
+export function facePlaneNow(ref: FaceRef, sofar: SourceSurface[]): { n: V3; d: number } {
+  const now = surfacesNow(ref.s, sofar).find((s) => s.t === 'plane');
+  return now?.t === 'plane' ? { n: now.n, d: now.d } : { n: ref.n, d: dot(ref.n, ref.p) };
+}
+
+/** Across and up on a face, for the holes in it: like a sketch started on that face. */
+export const holePlane = (f: { n: V3; d: number }): SketchPlane | null =>
+  planeOnFace(scale3(f.n, f.d), f.n);
+
+/** Each hole's round side, its floor, and the pocket for a screw head. (A slope is a cone:
+ * not a flat or tube side.) */
+function holeSurfaces(f: HoleItem, sofar: SourceSurface[]): SourceSurface[] {
+  const pl = faceRefOk(f.face) ? holePlane(facePlaneNow(f.face, sofar)) : null;
+  if (!pl) return [];
+  const out: SourceSurface[] = [];
+  for (const s of f.at) {
+    const c = toWorld(pl, [s.x, s.y]);
+    const add = (p: string, surf: Surface) => out.push({ i: f.id, p: `${s.id}${p}`, surf });
+    add('', { t: 'tube', c, x: pl.n, r: f.d / 2, o: 1 });
+    if (!f.through) add('/end', planeAt(add3(c, scale3(pl.n, -f.depth)), pl.n));
+    if (f.top?.t !== 'bore') continue;
+    add('/top', { t: 'tube', c, x: pl.n, r: f.top.d / 2, o: 1 });
+    add('/step', planeAt(add3(c, scale3(pl.n, -f.top.h)), pl.n));
+  }
+  return out;
+}
+
+/** The line a circular pattern turns around now, or null when the round side it was picked
+ * from isn't made any more. */
+export function axisNow(a: AxisRef, sofar: SourceSurface[]): { o: V3; x: V3 } | null {
+  if (a.s && a.s.length > 0) {
+    const now = surfacesNow(a.s, sofar).find((s) => s.t === 'tube');
+    // The surface may point along its axis either way: keep turning the way it did.
+    return now?.t === 'tube'
+      ? { o: now.c, x: dot(now.x, a.x) < 0 ? scale3(now.x, -1) : now.x }
+      : null;
+  }
+  const x = unit3(a.x);
+  return x && { o: a.o, x };
+}
+
+/** Where every copy goes. Null: what it turns around is gone. The numbers must be checked. */
+export function movesOf(f: CopyFeature, sofar: SourceSurface[]): NamedMove[] | null {
+  if (f.kind === 'pattern') return rowMoves(f);
+  if (f.kind === 'circular') {
+    const a = axisNow(f.axis, sofar);
+    return a && circularMoves(a.o, a.x, f);
+  }
+  if ('base' in f.plane) return [mirrorMove(BASE_PLANES[f.plane.base].n, 0)];
+  const face = facePlaneNow(f.plane.face, sofar);
+  return [mirrorMove(face.n, face.d)];
+}
+
+/** The copies' surfaces: "the side drawn as line e2 of Extrude 1, in the third copy". */
+function copySurfaces(tree: FeatureTree, f: CopyFeature, sofar: SourceSurface[]): SourceSurface[] {
+  const from = f.kind === 'mirror' && f.whole ? null : copiedIds(teenItems(tree), f.of);
+  const copied = sofar.filter((s) => !from || from.has(s.i));
+  const out: SourceSurface[] = [];
+  for (const { key, move } of movesOf(f, sofar) ?? []) {
+    if (out.length > MAX_SOURCES) break;
+    for (const s of copied)
+      out.push({ i: f.id, p: `${key}/${s.i}/${s.p}`, surf: moveSurface(move, s.surf) });
+  }
+  return out;
+}
+
+/** Can its copies be worked out at all? (A damaged one is explained by the engine.) */
+function copyReadable(f: CopyFeature): boolean {
+  const row = (r: RowStep) => r.to in TOWARD && r.n <= MAX_COPIES + 1 && Number.isFinite(r.gap);
+  if (f.kind === 'pattern') return row(f.a) && (!f.b || row(f.b));
+  if (f.kind === 'circular') return f.n <= MAX_COPIES + 1 && Number.isFinite(f.angle);
+  return 'base' in f.plane || faceRefOk(f.plane.face);
+}
+
 /** Every known surface of the part made by the items of this tree that are built. */
 export function sourceSurfaces(tree: FeatureTree): SourceSurface[] {
   const out = kidSurfaces(tree);
@@ -283,6 +376,8 @@ export function sourceSurfaces(tree: FeatureTree): SourceSurface[] {
     if (!isFeature(x) || x.suppressed) continue;
     if (x.kind === 'shell') out.push(...shellSurfaces(x.id, x.t, out));
     else if (x.kind === 'fillet' || x.kind === 'chamfer') out.push(...dressedSurfaces(x, out));
+    else if (x.kind === 'hole') out.push(...holeSurfaces(x, out));
+    else if (isCopyFeature(x)) out.push(...(copyReadable(x) ? copySurfaces(tree, x, out) : []));
     else out.push(...featureSurfaces(tree, x));
   }
   return out;

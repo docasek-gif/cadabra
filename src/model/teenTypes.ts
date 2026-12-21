@@ -1,6 +1,6 @@
 // Teen mode's part of the feature tree: sketches, the features made from them (extrude, cut,
-// revolve) and the features that change the part's own edges and faces (fillet, chamfer,
-// shell; Milestone 9), kept in order in `tree.teen`. Plain JSON, all lengths in mm,
+// revolve), the features that change the part's own edges and faces (fillet, chamfer, shell),
+// holes, and the features that copy others (patterns, mirror; Milestone 9), kept in order in `tree.teen`. Plain JSON, all lengths in mm,
 // Z up, like the rest of the tree. Kid shapes stay in `tree.features`, untouched.
 //
 // Sketch data is made so that a constraint solver (Milestone 11) can be added without
@@ -189,11 +189,86 @@ export interface ShellItem extends FeatureBase {
   t: number;
 }
 
+// --- Holes and copies (Milestone 9b) ------------------------------------------------------
+
+/** One hole of a Hole step: where its middle is on the face, measured from the part's origin
+ * dropped onto it (the same across and up as a sketch on that face). The id never changes. */
+export interface HoleSpot {
+  id: string;
+  x: number;
+  y: number;
+}
+
+/** A wider top for a screw head: a round pocket (`h` deep), or a 90° slope. `d` = its width. */
+export type HoleTop = { t: 'bore'; d: number; h: number } | { t: 'sink'; d: number };
+
+/** Round holes, straight into a flat face. */
+export interface HoleItem extends FeatureBase {
+  kind: 'hole';
+  /** Missing until a face is tapped. */
+  face?: FaceRef;
+  at: HoleSpot[];
+  /** How wide (the diameter). */
+  d: number;
+  depth: number;
+  /** All the way through everything under the face. */
+  through: boolean;
+  top?: HoleTop;
+}
+
+interface CopyBase extends FeatureBase {
+  /** The features it copies (each comes before it in the list). */
+  of: string[];
+}
+
+export type Toward = 'right' | 'left' | 'back' | 'front' | 'up' | 'down';
+
+/** `n` counts the one that is there already; `gap` is from each one to the next. */
+export interface RowStep {
+  to: Toward;
+  n: number;
+  gap: number;
+}
+
+/** Copies in a line, or in a grid when there is a second direction. */
+export interface PatternItem extends CopyBase {
+  kind: 'pattern';
+  a: RowStep;
+  b?: RowStep;
+}
+
+/** A line to turn around: through `o` along `x`. `s`: what made the round side it was picked
+ * from; the axis then follows that side. */
+export interface AxisRef {
+  o: V3;
+  x: V3;
+  s?: SurfaceSource[];
+}
+
+/** Copies around an axis. `n` counts the one that is there already. 360° = all the way round,
+ * evenly spaced; less = from the first to the last. */
+export interface CircularItem extends CopyBase {
+  kind: 'circular';
+  axis: AxisRef;
+  n: number;
+  angle: number;
+}
+
+/** A mirrored copy on the other side of a plane or flat face. */
+export interface MirrorItem extends CopyBase {
+  kind: 'mirror';
+  plane: { base: BasePlane } | { face: FaceRef };
+  /** Mirror the whole part as it is at this step (then `of` isn't used). */
+  whole?: boolean;
+}
+
 /** Features made from a sketch. */
 export type SketchFeature = ExtrudeItem | CutItem | RevolveItem;
 /** Features that change the part as it is at that step (no sketch of their own). */
 export type EditFeature = FilletItem | ChamferItem | ShellItem;
-export type TeenFeature = SketchFeature | EditFeature;
+/** Features that repeat earlier features. */
+export type CopyFeature = PatternItem | CircularItem | MirrorItem;
+export type TeenFeature = SketchFeature | EditFeature | HoleItem | CopyFeature;
 export type TeenItem = SketchItem | TeenFeature;
 export type TeenKind = TeenItem['kind'];
 export const TEEN_KINDS: readonly TeenKind[] = [
@@ -204,6 +279,10 @@ export const TEEN_KINDS: readonly TeenKind[] = [
   'fillet',
   'chamfer',
   'shell',
+  'hole',
+  'pattern',
+  'circular',
+  'mirror',
 ];
 export const AXIS_X = 'X';
 export const AXIS_Y = 'Y';
@@ -215,3 +294,5 @@ export const MAX_SKETCH_DIMS = 300;
 export const MAX_TEEN_ITEMS = 120;
 /** Picked edges (or faces) in one feature. */
 export const MAX_PICKS = 100;
+/** Copies one pattern or mirror may make, and holes in one Hole step (keeps rebuilds quick). */
+export const MAX_COPIES = 100;

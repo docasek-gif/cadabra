@@ -1,15 +1,24 @@
 // Teen features with the CAD kernel, strictly in list order: a prepared (already checked)
 // extrude, cut or revolve turns its sketch's closed shapes into a solid "tool" on the sketch
 // plane, then joins it to the part or cuts it away; a fillet, chamfer or shell changes the
-// part itself (teenEdits.ts). Never throws; a failure
-// names its feature and hands back the part as it was just before it.
+// part itself (teenEdits.ts); holes, patterns and mirrors use and repeat such tools
+// (teenCopies.ts). Never throws; a failure names its feature and hands back the part as it
+// was just before it.
 import { draw, drawCircle, measureVolume, Plane, type Drawing, type Shape3D } from 'replicad';
 import { add3, scale3, sub3, toWorld } from '../model/sketchGeom';
 import { loopPolygon, type Loop, type Region } from '../model/sketchProfile';
 import { polygonArea } from '../model/outline';
-import { isEdit, type PreparedFeature, type PreparedSketchFeature } from '../model/teenValidate';
+import {
+  isCopy,
+  isEdit,
+  isHole,
+  type PreparedFeature,
+  type PreparedSketchFeature,
+} from '../model/teenValidate';
 import type { SketchPlane, V3 } from '../model/teenTypes';
 import type { FeatureError } from '../model/validate';
+import { STAY } from '../model/copies';
+import { applyCopy, applyHole, reachFrom, type Repeatable } from './teenCopies';
 import { applyEdit } from './teenEdits';
 
 /** Kernel failure text for the log: set by core.ts (it knows how to read kernel exceptions). */
@@ -77,20 +86,8 @@ function fuseAll(parts: Shape3D[]): Shape3D {
   return acc;
 }
 
-/** How far "through all" must reach: past every corner of the part, both ways. */
-function throughLength(part: Shape3D, pl: SketchPlane): number {
-  const box = part.boundingBox;
-  const [min, max] = box.bounds;
-  box.delete();
-  let far = 0;
-  for (const x of [min[0], max[0]])
-    for (const y of [min[1], max[1]])
-      for (const z of [min[2], max[2]]) far = Math.max(far, Math.hypot(...sub3([x, y, z], pl.o)));
-  return far + 10;
-}
-
-/** The solid a feature adds or removes. */
-function makeTool(p: PreparedSketchFeature, part: Shape3D | null): Shape3D {
+/** The solid a feature adds or removes. `reach`: how far "through all" goes, both ways. */
+function makeTool(p: PreparedSketchFeature, reach: number): Shape3D {
   const f = p.feature;
   const pl = p.plane;
   const neg = scale3(pl.n, -1);
@@ -103,8 +100,7 @@ function makeTool(p: PreparedSketchFeature, part: Shape3D | null): Shape3D {
         else s = onPlane(r, pl).extrude(f.depth, { extrusionDirection: f.flip ? neg : pl.n });
       } else if (f.kind === 'cut') {
         if (f.through) {
-          const L = part ? throughLength(part, pl) : 10;
-          s = onPlane(r, pl, -L).extrude(2 * L, { extrusionDirection: pl.n });
+          s = onPlane(r, pl, -reach).extrude(2 * reach, { extrusionDirection: pl.n });
         } else {
           s = onPlane(r, pl).extrude(f.depth, { extrusionDirection: f.flip ? pl.n : neg });
         }
@@ -136,6 +132,8 @@ export function applyTeen(
   describe: Describe,
 ): TeenResult {
   let acc = start;
+  // The shapes each step added or cut away, for the patterns and mirrors after it.
+  const made = new Map<string, Repeatable[]>();
   for (const p of features) {
     if (isEdit(p)) {
       const r = applyEdit(acc, p, describe);
@@ -144,7 +142,24 @@ export function applyTeen(
       acc = r.shape;
       continue;
     }
+    if (isHole(p) || isCopy(p)) {
+      const r = isHole(p)
+        ? applyHole(acc, p, made.size, describe)
+        : applyCopy(acc, p, made, made.size, describe);
+      if (!r.ok) return { ok: false, error: r.error, partial: acc };
+      acc?.delete();
+      acc = r.shape;
+      made.set(p.feature.id, r.made);
+      continue;
+    }
     const f = p.feature;
+    const by = {
+      order: made.size,
+      cuts: f.kind === 'cut',
+      o: p.plane.o,
+      make: (reach: number) => makeTool(p, reach),
+    };
+    made.set(f.id, [{ by, move: STAY }]);
     let tool: Shape3D | null = null;
     try {
       if (f.kind === 'cut' && !acc) {
@@ -158,7 +173,7 @@ export function applyTeen(
           partial: acc,
         };
       }
-      tool = makeTool(p, acc);
+      tool = makeTool(p, acc ? reachFrom(acc, [p.plane.o]) : 10);
       if (!(measureVolume(tool) > 0)) throw new Error('the feature has no volume');
       if (!acc) {
         acc = tool;
