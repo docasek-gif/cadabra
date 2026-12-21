@@ -42,6 +42,7 @@ import type {
   SketchItem,
   SketchPlane,
   SurfaceSource,
+  TextItem,
   V3,
 } from './teenTypes';
 import { MAX_COPIES } from './teenTypes';
@@ -321,6 +322,21 @@ function holeSurfaces(f: HoleItem, sofar: SourceSurface[]): SourceSurface[] {
   return out;
 }
 
+/** The flat fronts of raised letters, or the floor of cut ones. (Their sides aren't known here.) */
+function textSurfaces(f: TextItem, sofar: SourceSurface[]): SourceSurface[] {
+  if (!f.on) return [];
+  let pl: { n: V3; d: number };
+  if ('base' in f.on) pl = { n: BASE_PLANES[f.on.base].n, d: 0 };
+  else if (faceRefOk(f.on.face)) pl = facePlaneNow(f.on.face, sofar);
+  else return [];
+  const at = (h: number) => scale3(pl.n, pl.d + h);
+  const end = planeAt(at(f.cut ? -f.depth : f.depth), pl.n);
+  const out: SourceSurface[] = [{ i: f.id, p: 'end', surf: end }];
+  if ('base' in f.on && !f.cut)
+    out.push({ i: f.id, p: 'start', surf: planeAt(at(0), scale3(pl.n, -1)) });
+  return out;
+}
+
 /** The line a circular pattern turns around now, or null when the round side it was picked
  * from isn't made any more. */
 export function axisNow(a: AxisRef, sofar: SourceSurface[]): { o: V3; x: V3 } | null {
@@ -377,6 +393,7 @@ export function sourceSurfaces(tree: FeatureTree): SourceSurface[] {
     if (x.kind === 'shell') out.push(...shellSurfaces(x.id, x.t, out));
     else if (x.kind === 'fillet' || x.kind === 'chamfer') out.push(...dressedSurfaces(x, out));
     else if (x.kind === 'hole') out.push(...holeSurfaces(x, out));
+    else if (x.kind === 'text') out.push(...textSurfaces(x, out));
     else if (isCopyFeature(x)) out.push(...(copyReadable(x) ? copySurfaces(tree, x, out) : []));
     else out.push(...featureSurfaces(tree, x));
   }

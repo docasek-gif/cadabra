@@ -5,6 +5,7 @@ import { measureVolume } from 'replicad';
 import type { Feature, FeatureTree } from '../model/featureTree';
 import { featureBounds, solidAt, type Box3, type Frame } from '../model/geometry';
 import { mulVec, transpose } from '../model/rotation';
+import { inWord, placedWords } from '../model/teenText';
 import { MESSAGES, type FeatureError } from '../model/validate';
 import { write3mf, writeStl } from '../print/formats';
 import { placeOnBed, prepareForPrint, faceOutwards, type TriMesh } from '../print/mesh';
@@ -144,6 +145,7 @@ export function findThinWalls(
     nz[i] = len ? z / len : 0;
   }
 
+  const words = placedWords(tree);
   const step = Math.max(1, Math.floor(n / MAX_WALL_SAMPLES));
   const found = new Map<string, number>();
   const counts = new Map<string, number>();
@@ -200,6 +202,8 @@ export function findThinWalls(
       back && turn
         ? mulVec(back, { x: ox - turn.t.x, y: oy - turn.t.y, z: oz - turn.t.z })
         : { x: ox, y: oy, z: oz };
+    // The rounded corners of teen letters fool the ray method too (they are measured below).
+    if (words.some((w) => inWord(w, [at.x, at.y, at.z]))) continue;
     const owner = solidAt(tree, at, 0.3)?.id ?? '';
     counts.set(owner, (counts.get(owner) ?? 0) + 1);
     found.set(owner, Math.min(found.get(owner) ?? Infinity, bestT));
@@ -217,6 +221,11 @@ export function findThinWalls(
   for (const f of tree.features) {
     if (f.kind !== 'text' || f.mode !== 'solid') continue;
     const thickness = Math.min(LETTER_STROKE_RATIO * f.size, f.thickness);
+    if (thickness < limit) spots.push({ featureId: f.id, thickness });
+  }
+  for (const f of new Set(words.map((w) => w.item))) {
+    const stroke = LETTER_STROKE_RATIO * f.size;
+    const thickness = f.cut ? stroke : Math.min(stroke, f.depth);
     if (thickness < limit) spots.push({ featureId: f.id, thickness });
   }
   return spots;
@@ -245,6 +254,8 @@ export function analyzeTree(tree: FeatureTree, bed: BedVolume): AnalyzeResult {
     const placed = placeOnBed(raw, bed);
 
     const pieces: PieceFact[] = [];
+    const words = placedWords(tree).filter((w) => !w.item.cut);
+    const back = built.turn && { m: transpose(built.turn.m), t: built.turn.t };
     const solids = shape.solids;
     for (const s of solids) {
       const box = s.boundingBox;
@@ -259,7 +270,18 @@ export function analyzeTree(tree: FeatureTree, bed: BedVolume): AnalyzeResult {
         built.turn,
       );
       const letters = tree.features.some((f) => f.id === featureId && f.kind === 'text');
-      pieces.push({ minZ: min[2], maxZ: max[2], featureId, ...(letters ? { letters } : {}) });
+      // A letter of teen text that stands on its own.
+      const mid = { x: (min[0] + max[0]) / 2, y: (min[1] + max[1]) / 2, z: (min[2] + max[2]) / 2 };
+      const c = back
+        ? mulVec(back.m, { x: mid.x - back.t.x, y: mid.y - back.t.y, z: mid.z - back.t.z })
+        : mid;
+      const word = featureId ? undefined : words.find((w) => inWord(w, [c.x, c.y, c.z]));
+      pieces.push({
+        minZ: min[2],
+        maxZ: max[2],
+        featureId: word?.item.id ?? featureId,
+        ...(letters || word ? { letters: true } : {}),
+      });
       s.delete();
     }
     if (pieces.length === 0 && measureVolume(shape) > 0) {

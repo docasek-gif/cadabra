@@ -12,13 +12,14 @@ import {
   isCopy,
   isEdit,
   isHole,
+  isText,
   type PreparedFeature,
   type PreparedSketchFeature,
 } from '../model/teenValidate';
 import type { SketchPlane, V3 } from '../model/teenTypes';
 import type { FeatureError } from '../model/validate';
 import { STAY } from '../model/copies';
-import { applyCopy, applyHole, reachFrom, type Repeatable } from './teenCopies';
+import { applyCopy, applyHole, applyText, reachFrom, type Repeatable } from './teenCopies';
 import { applyEdit } from './teenEdits';
 
 /** Kernel failure text for the log: set by core.ts (it knows how to read kernel exceptions). */
@@ -123,18 +124,44 @@ export type TeenResult =
   { ok: true; shape: Shape3D | null } | { ok: false; error: FeatureError; partial: Shape3D | null };
 
 /**
+ * Parts as they were right after a Text step. Letters are slow for the kernel (a second for a
+ * long word), so a change to a later step starts from here instead of doing them again.
+ */
+const kept: { key: string; shape: Shape3D; made: Map<string, Repeatable[]> }[] = [];
+const MAX_KEPT = 3;
+
+function keep(key: string, shape: Shape3D, made: Map<string, Repeatable[]>) {
+  kept.unshift({ key, shape: shape.clone(), made: new Map(made) });
+  kept.splice(MAX_KEPT).forEach((k) => k.shape.delete());
+}
+
+/**
  * Apply features in order, starting from `start` (the joined kid solids, or null). The
  * caller hands over `start` and owns whatever shape comes back (also `partial`).
+ * `keyOf`: everything the part is made of up to and including this step, as one string.
  */
 export function applyTeen(
   start: Shape3D | null,
   features: PreparedFeature[],
   describe: Describe,
+  keyOf?: (id: string) => string,
 ): TeenResult {
   let acc = start;
   // The shapes each step added or cut away, for the patterns and mirrors after it.
-  const made = new Map<string, Repeatable[]>();
-  for (const p of features) {
+  let made = new Map<string, Repeatable[]>();
+  let from = 0;
+  for (let i = features.length - 1; i >= 0 && keyOf; i--) {
+    if (!isText(features[i]!)) continue;
+    const key = keyOf(features[i]!.feature.id);
+    const hit = kept.find((k) => k.key === key);
+    if (!hit) continue;
+    acc?.delete();
+    acc = hit.shape.clone();
+    made = new Map(hit.made);
+    from = i + 1;
+    break;
+  }
+  for (const p of features.slice(from)) {
     if (isEdit(p)) {
       const r = applyEdit(acc, p, describe);
       if (!r.ok) return { ok: false, error: r.error, partial: acc };
@@ -142,14 +169,17 @@ export function applyTeen(
       acc = r.shape;
       continue;
     }
-    if (isHole(p) || isCopy(p)) {
+    if (isHole(p) || isText(p) || isCopy(p)) {
       const r = isHole(p)
         ? applyHole(acc, p, made.size, describe)
-        : applyCopy(acc, p, made, made.size, describe);
+        : isText(p)
+          ? applyText(acc, p, made.size, describe)
+          : applyCopy(acc, p, made, made.size, describe);
       if (!r.ok) return { ok: false, error: r.error, partial: acc };
       acc?.delete();
       acc = r.shape;
       made.set(p.feature.id, r.made);
+      if (isText(p) && keyOf) keep(keyOf(p.feature.id), acc, made);
       continue;
     }
     const f = p.feature;

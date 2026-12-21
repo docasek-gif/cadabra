@@ -26,6 +26,7 @@ import { movesOf, sourceSurfaces, type SourceSurface } from './partSources';
 import { TOWARD, type NamedMove } from './copies';
 import type { FeatureTree } from './featureTree';
 import { MAX_COPIES } from './teenTypes';
+import { isGoodText, MAX_LETTER_MM, MIN_LETTER_MM } from './text';
 import type {
   CopyFeature,
   EditFeature,
@@ -36,6 +37,7 @@ import type {
   SketchPlane,
   TeenFeature,
   TeenItem,
+  TextItem,
 } from './teenTypes';
 import type { FeatureError } from './validate';
 import type { TeenProblem } from './teenBasics';
@@ -67,6 +69,13 @@ export interface PreparedHole {
   sources: SourceSurface[];
 }
 
+/** A checked Text step. */
+export interface PreparedText {
+  feature: TextItem;
+  on: NonNullable<TextItem['on']>;
+  sources: SourceSurface[];
+}
+
 /** A checked pattern or mirror. */
 export interface PreparedCopy {
   feature: CopyFeature;
@@ -74,9 +83,11 @@ export interface PreparedCopy {
   sources: SourceSurface[];
 }
 
-export type PreparedFeature = PreparedSketchFeature | PreparedEdit | PreparedHole | PreparedCopy;
+export type PreparedFeature =
+  PreparedSketchFeature | PreparedEdit | PreparedHole | PreparedText | PreparedCopy;
 export const isEdit = (p: PreparedFeature): p is PreparedEdit => isEditFeature(p.feature);
 export const isHole = (p: PreparedFeature): p is PreparedHole => p.feature.kind === 'hole';
+export const isText = (p: PreparedFeature): p is PreparedText => p.feature.kind === 'text';
 export const isCopy = (p: PreparedFeature): p is PreparedCopy => isCopyFeature(p.feature);
 
 const err = (f: TeenFeature, code: TeenProblem, text: string, detail?: string): FeatureError => ({
@@ -194,16 +205,53 @@ function prepareHole(tree: FeatureTree, f: HoleItem): Prepared {
   };
 }
 
-/** How many shapes this item gives a pattern to copy (three holes in one step are three). */
-function shapesIn(items: TeenItem[], ids: string[]): number {
+function prepareText(tree: FeatureTree, f: TextItem): Prepared {
+  const no = (error: FeatureError): Prepared => ({ ok: false, error });
+  if (!f.on) return no(err(f, 'teen-picks', 'tap a flat face where the text goes.'));
+  if ('face' in f.on && !faceRefOk(f.on.face))
+    return no(err(f, 'teen-picks', "the face it is on can't be read. Tap it again."));
+  if (!isGoodText(f.text))
+    return no(err(f, 'teen-text', "these letters can't be made. Type the text again."));
+  if (!Number.isFinite(f.size))
+    return no(err(f, 'teen-number', "the letters' height is not a number."));
+  if (f.size < MIN_LETTER_MM || f.size > MAX_LETTER_MM)
+    return no(
+      err(f, 'teen-size', 'the letters must be between 3 mm (0.12 in) and 600 mm (23.6 in) tall.'),
+    );
+  const bad = badLength(f, f.depth, 'the depth');
+  if (bad) return no(bad);
+  if (![f.x, f.y].every((v) => Number.isFinite(v) && Math.abs(v) <= MAX_SKETCH_COORD))
+    return no(err(f, 'teen-number', "the text's place is not a usable number."));
+  if (![0, 90, 180, 270].includes(f.turn ?? 0))
+    return no(err(f, 'teen-number', 'the text can only be turned by quarter turns.'));
+  return { ok: true, prepared: { feature: f, on: f.on, sources: sourcesBefore(tree, f.id) } };
+}
+
+/** The first text above this step: a mirrored copy of the whole part would turn it around. */
+function textAbove(items: TeenItem[], id: string): TeenItem | undefined {
+  const at = items.findIndex((x) => x.id === id);
+  return items.slice(0, at < 0 ? items.length : at).find((x) => x.kind === 'text' && !x.suppressed);
+}
+
+/** Letters one pattern or mirror may make: each has dozens of little sides, so they take the
+ * kernel much longer than holes do. */
+export const MAX_COPY_LETTERS = 60;
+const lettersIn = (items: TeenItem[], ids: string[]): number =>
+  shapesIn(items, ids, (x) => (x.kind === 'text' ? [...x.text.replace(/ /g, '')].length : 0));
+
+/** How many shapes these items give a pattern to copy (three holes in one step are three). */
+function shapesIn(
+  items: TeenItem[],
+  ids: string[],
+  each: (x: TeenFeature) => number = (x) => (x.kind === 'hole' ? x.at.length : 1),
+): number {
   // Down the list, each item only counting ones above it (so a damaged file can't loop).
   const own = new Map<string, number>();
   const sum = (from: string[]) =>
     [...copiedIds(items, from)].reduce((n, id) => n + (own.get(id) ?? 0), 0);
   for (const x of items) {
-    if (x.kind === 'hole') own.set(x.id, x.at.length);
-    else if (isCopyFeature(x)) own.set(x.id, copyCount(x) * sum(x.of));
-    else if (isFeature(x)) own.set(x.id, 1);
+    if (isCopyFeature(x)) own.set(x.id, copyCount(x) * sum(x.of));
+    else if (isFeature(x)) own.set(x.id, each(x));
   }
   return sum(ids);
 }
@@ -247,6 +295,12 @@ function prepareCopy(tree: FeatureTree, f: CopyFeature): Prepared {
         );
     }
   }
+  const word = whole ? textAbove(items, f.id) : undefined;
+  if (word)
+    return no(
+      'teen-backwards',
+      `the copy of ${word.name} would read backwards. Mirror some steps instead, or put this step before ${word.name}.`,
+    );
   const count = (n: unknown): Prepared | null =>
     Number.isInteger(n) && (n as number) >= 2
       ? null
@@ -277,6 +331,12 @@ function prepareCopy(tree: FeatureTree, f: CopyFeature): Prepared {
       'teen-count',
       `that makes ${total} copies. One step can make ${MAX_COPIES} at most. Use a smaller count.`,
     );
+  const letters = whole ? 0 : copyCount(f) * lettersIn(items, f.of);
+  if (letters > MAX_COPY_LETTERS)
+    return no(
+      'teen-count',
+      `that makes ${letters} letters to copy. One step can copy ${MAX_COPY_LETTERS} letters at most. Use a smaller count.`,
+    );
   const sources = sourcesBefore(tree, f.id);
   const moves = movesOf(f, sources);
   if (!moves)
@@ -290,6 +350,7 @@ function prepareCopy(tree: FeatureTree, f: CopyFeature): Prepared {
 /** Check one feature against the items before it. */
 export function prepareFeature(tree: FeatureTree, f: TeenFeature): Prepared {
   if (f.kind === 'hole') return prepareHole(tree, f);
+  if (f.kind === 'text') return prepareText(tree, f);
   if (isCopyFeature(f)) return prepareCopy(tree, f);
   if (isEditFeature(f)) return prepareEdit(tree, f);
   const items = teenItems(tree);

@@ -61,6 +61,16 @@ export function insertItem(tree: FeatureTree, item: TeenItem): FeatureTree {
   return withTeen(tree, teen, r + 1);
 }
 
+/** Put an item in front of another one that comes earlier. The rollback bar stays where it is. */
+export function moveBefore(tree: FeatureTree, id: string, before: string): FeatureTree {
+  const items = teenItems(tree);
+  const item = items.find((x) => x.id === id);
+  const at = items.findIndex((x) => x.id === before);
+  if (!item || at < 0 || items.indexOf(item) <= at) return tree;
+  const rest = items.filter((x) => x !== item);
+  return withTeen(tree, [...rest.slice(0, at), item, ...rest.slice(at)], rollbackOf(tree));
+}
+
 export function replaceItem(tree: FeatureTree, item: TeenItem): FeatureTree {
   const items = teenItems(tree);
   if (!items.some((x) => x.id === item.id)) return tree;
@@ -104,10 +114,16 @@ export function copiedIds(items: TeenItem[], ids: string[]): Set<string> {
   return out;
 }
 
+/** Does this step make material without needing any that is there already? */
+export const makesSolid = (x: TeenItem): boolean =>
+  x.kind === 'extrude' ||
+  x.kind === 'revolve' ||
+  (x.kind === 'text' && !x.cut && x.on !== undefined && 'base' in x.on);
+
 /** Is there anything solid for a fillet, chamfer or shell at the bar to work on? */
 export const hasSolid = (tree: FeatureTree): boolean =>
   tree.features.some((f) => f.mode === 'solid') ||
-  activeItems(tree).some((x) => (x.kind === 'extrude' || x.kind === 'revolve') && !x.suppressed);
+  activeItems(tree).some((x) => makesSolid(x) && !(x as TeenFeature).suppressed);
 
 /** Is it made from a sketch (extrude, cut, revolve)? The others change the part itself. */
 export const usesSketch = (x: TeenItem): x is SketchFeature => 'sketch' in x;
@@ -166,6 +182,7 @@ const BASE_NAMES: Record<TeenKind, string> = {
   chamfer: 'Chamfer',
   shell: 'Shell',
   hole: 'Hole',
+  text: 'Text',
   pattern: 'Pattern',
   circular: 'Circular pattern',
   mirror: 'Mirror',

@@ -22,7 +22,10 @@ export type TeenProblem =
   | 'teen-lost'
   | 'teen-wont-fit'
   | 'teen-no-source'
-  | 'teen-count';
+  | 'teen-count'
+  | 'teen-text'
+  | 'teen-loose'
+  | 'teen-backwards';
 
 /** Generic wording; teen messages usually name the feature and are made where the problem is found. */
 export const TEEN_MESSAGES: Record<TeenProblem, string> = {
@@ -41,6 +44,9 @@ export const TEEN_MESSAGES: Record<TeenProblem, string> = {
   'teen-wont-fit': "This size doesn't fit here.",
   'teen-no-source': "What this feature copies isn't there any more.",
   'teen-count': "This feature can't make that many copies.",
+  'teen-text': "These letters can't be made.",
+  'teen-loose': "Some letters aren't joined to the part.",
+  'teen-backwards': 'The copied letters would read backwards.',
 };
 
 type Rec = Record<string, unknown>;
@@ -93,6 +99,12 @@ export function teenItemReadable(x: unknown): boolean {
     const ids = new Set(spots.map((s) => (isRecord(s) && isStr(s.id) ? s.id : null)));
     return !ids.has(null) && ids.size === spots.length;
   }
+  if (x.kind === 'text') {
+    if (typeof x.text !== 'string' || x.text.length > 200) return false;
+    if (x.on === undefined) return true;
+    if (!isRecord(x.on)) return false;
+    return PLANE_REFS.includes(x.on.base as string) || isRecord(x.on.face);
+  }
   if (x.kind === 'pattern' || x.kind === 'circular' || x.kind === 'mirror') {
     if (!Array.isArray(x.of) || x.of.length > MAX_TEEN_ITEMS || !x.of.every(isStr)) return false;
     if (x.kind === 'pattern') return isRecord(x.a) && (x.b === undefined || isRecord(x.b));
@@ -142,6 +154,7 @@ const BASE_NAME: Record<string, string> = {
   chamfer: 'Chamfer',
   shell: 'Shell',
   hole: 'Hole',
+  text: 'Text',
   pattern: 'Pattern',
   circular: 'Circular pattern',
   mirror: 'Mirror',
@@ -179,7 +192,7 @@ export function repairTeen(tree: Rec): void {
     const kind = String(x.kind);
     counts[kind] = (counts[kind] ?? 0) + 1;
     x.name = cleanName(x.name, `${BASE_NAME[kind] ?? 'Item'} ${counts[kind]}`);
-    for (const k of ['both', 'flip', 'suppressed', 'through', 'whole']) {
+    for (const k of ['both', 'flip', 'suppressed', 'through', 'whole', 'cut']) {
       if (k in x && typeof x[k] !== 'boolean') delete x[k];
     }
     if ((x.kind === 'cut' || x.kind === 'hole') && typeof x.through !== 'boolean')

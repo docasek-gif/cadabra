@@ -7,6 +7,7 @@ import { holePlane, sourcesOf, type SourceSurface } from './partSources';
 import { dist2, dot, scale3, sub3, toPlane, toWorld, unit3 } from './sketchGeom';
 import { sketchesBox } from './sketchShow';
 import { copiedIds, findSketch, teenItems, usesSketch } from './teenTree';
+import { textPlane, wordCorners, wordFrame } from './teenText';
 import type { FeatureTree } from './featureTree';
 import {
   MAX_COPIES,
@@ -16,11 +17,13 @@ import {
   type MirrorItem,
   type P2,
   type SketchPlane,
+  type TextItem,
   type Toward,
   type V3,
 } from './teenTypes';
 
 export const CURVED_HOLE_NOTE = 'That face is curved. A hole needs a flat face. Tap a flat one.';
+export const CURVED_TEXT_NOTE = 'That face is curved. Text needs a flat face. Tap a flat one.';
 export const CURVED_MIRROR_NOTE = 'That face is curved. Tap a flat face to mirror across.';
 export const NOT_ROUND_NOTE =
   "That isn't a plain round side. Tap the side of a round hole or post, or type the middle.";
@@ -98,6 +101,28 @@ export function tapHole(
   };
 }
 
+/** Tap face `face` at point `p`: the word goes there (its middle, snapped to `step`). */
+export function tapText(
+  f: TextItem,
+  face: number,
+  p: V3,
+  topo: PartTopo,
+  src: SourceSurface[],
+  step: number,
+): { ok: true; draft: TextItem } | { ok: false; note: string } {
+  const surf = topo.faces[face]?.surf;
+  const ref = makeFaceRef(topo, face, src);
+  const plane = surf?.t === 'plane' ? holePlane(surf) : null;
+  if (!ref || !plane) return { ok: false, note: CURVED_TEXT_NOTE };
+  return { ok: true, draft: { ...f, on: { face: ref }, ...textAt(toPlane(plane, p), step) } };
+}
+
+/** A place on a plane, snapped, for the middle of a word. */
+export const textAt = (p: P2, step: number): { x: number; y: number } => ({
+  x: round(Math.round(p[0] / step) * step, 4),
+  y: round(Math.round(p[1] / step) * step, 4),
+});
+
 /** The axis of a round side, as something to turn around. Null when the face isn't round. */
 export function axisOfFace(topo: PartTopo, face: number, src: SourceSurface[]): AxisRef | null {
   const surf = topo.faces[face]?.surf;
@@ -132,6 +157,11 @@ export function startGap(tree: FeatureTree, of: string[], to: Toward, step: numb
   let wide = 0;
   for (const id of copiedIds(teenItems(tree), of)) {
     const x = teenItems(tree).find((y) => y.id === id);
+    if (x?.kind === 'text') {
+      const pl = textPlane(x, []);
+      const at = pl ? wordCorners(x, wordFrame(x, pl)).map((p) => dot(p, along)) : [];
+      if (pl) wide = Math.max(wide, Math.max(...at) - Math.min(...at));
+    }
     if (x?.kind === 'hole') wide = Math.max(wide, 2 * holeRadius(x));
     const sk = x && usesSketch(x) ? findSketch(tree, x.sketch) : null;
     const box = sk && sketchesBox([sk]);

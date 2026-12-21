@@ -29,6 +29,9 @@ export const STAY: Move = {
 export const moveDir = (k: Move, v: V3): V3 => [dot(k.m[0], v), dot(k.m[1], v), dot(k.m[2], v)];
 export const movePoint = (k: Move, p: V3): V3 => add3(moveDir(k, p), k.t);
 
+/** 1, or −1 when it turns left into right (a mirror). */
+export const movesDet = (k: Move): number => dot(cross(k.m[0], k.m[1]), k.m[2]);
+
 /** First `b`, then `a`. */
 export function after(a: Move, b: Move): Move {
   const col = (j: 0 | 1 | 2): V3 => [b.m[0][j], b.m[1][j], b.m[2][j]];

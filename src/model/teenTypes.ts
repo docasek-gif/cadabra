@@ -1,7 +1,7 @@
 // Teen mode's part of the feature tree: sketches, the features made from them (extrude, cut,
 // revolve), the features that change the part's own edges and faces (fillet, chamfer, shell),
-// holes, and the features that copy others (patterns, mirror; Milestone 9), kept in order in `tree.teen`. Plain JSON, all lengths in mm,
-// Z up, like the rest of the tree. Kid shapes stay in `tree.features`, untouched.
+// holes, 3D text, and the features that copy others (patterns, mirror; Milestone 9), kept in
+// order in `tree.teen`. Plain JSON, all lengths in mm, Z up, like the rest of the tree. Kid shapes stay in `tree.features`, untouched.
 //
 // Sketch data is made so that a constraint solver (Milestone 11) can be added without
 // breaking files: points have ids and entities refer to them (shared point = joined
@@ -216,6 +216,28 @@ export interface HoleItem extends FeatureBase {
   top?: HoleTop;
 }
 
+// --- 3D text (Milestone 9c) -----------------------------------------------------------------
+
+export type QuarterTurn = 0 | 90 | 180 | 270;
+
+/** A word in 3D letters, standing out of a flat face (or a plane), or cut into it. */
+export interface TextItem extends FeatureBase {
+  kind: 'text';
+  text: string;
+  /** How tall the capital letters are. */
+  size: number;
+  /** How far the letters stand out, or how deep they are cut. */
+  depth: number;
+  cut?: boolean;
+  /** Missing until a face is tapped or a plane is picked. */
+  on?: { base: BasePlane } | { face: FaceRef };
+  /** The middle of the word, measured on the face like a hole's middle. */
+  x: number;
+  y: number;
+  /** Turned on the face, counter-clockwise. */
+  turn?: QuarterTurn;
+}
+
 interface CopyBase extends FeatureBase {
   /** The features it copies (each comes before it in the list). */
   of: string[];
@@ -268,7 +290,7 @@ export type SketchFeature = ExtrudeItem | CutItem | RevolveItem;
 export type EditFeature = FilletItem | ChamferItem | ShellItem;
 /** Features that repeat earlier features. */
 export type CopyFeature = PatternItem | CircularItem | MirrorItem;
-export type TeenFeature = SketchFeature | EditFeature | HoleItem | CopyFeature;
+export type TeenFeature = SketchFeature | EditFeature | HoleItem | TextItem | CopyFeature;
 export type TeenItem = SketchItem | TeenFeature;
 export type TeenKind = TeenItem['kind'];
 export const TEEN_KINDS: readonly TeenKind[] = [
@@ -280,6 +302,7 @@ export const TEEN_KINDS: readonly TeenKind[] = [
   'chamfer',
   'shell',
   'hole',
+  'text',
   'pattern',
   'circular',
   'mirror',

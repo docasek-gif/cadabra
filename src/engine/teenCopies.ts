@@ -1,5 +1,5 @@
-// Milestone 9b with the CAD kernel: holes, and the features that repeat others (pattern,
-// circular pattern, mirror). Every hole and every copy is a solid "tool". Tools of one kind go
+// Milestone 9b with the CAD kernel: holes, 3D text (9c), and the features that repeat others
+// (pattern, circular pattern, mirror). Every hole and every copy is a solid "tool". Tools of one kind go
 // into the kernel together: 100 holes one by one take seconds, all at once a fifth of one.
 // Every cut must really take something away (a copy that misses the part is an error, not a
 // silent nothing), and the result is checked (sound.ts). The part that came in is never touched.
@@ -9,9 +9,11 @@ import { findFace } from '../model/partRefs';
 import { holePlane } from '../model/partSources';
 import { cross, dot, scale3, sub3, toWorld } from '../model/sketchGeom';
 import type { TeenProblem } from '../model/teenBasics';
-import type { FaceRef, HoleItem, SketchPlane, V3 } from '../model/teenTypes';
-import type { PreparedCopy, PreparedHole } from '../model/teenValidate';
+import type { FaceRef, HoleItem, SketchPlane, TextItem, V3 } from '../model/teenTypes';
+import { readableMove, textPlane, wordFrame, type WordFrame } from '../model/teenText';
+import type { PreparedCopy, PreparedHole, PreparedText } from '../model/teenValidate';
 import type { FeatureError } from '../model/validate';
+import { tidyOutlines, wordOutlines } from './letters';
 import { whyUnsound } from './sound';
 import { readTopo } from './topo';
 
@@ -22,6 +24,8 @@ export interface Maker {
   cuts: boolean;
   /** Where "through all" is measured from. */
   o: V3;
+  /** Letters: mirrored copies of them must still read the right way round. */
+  word?: WordFrame;
   make: (reach: number) => Shape3D;
 }
 
@@ -161,7 +165,11 @@ function applyAll(
       const before = volumeOf(acc);
       let most = 0;
       let sum = 0;
-      if (cuts) {
+      // One word: what it takes away is simply measured after the cut (its many small sides
+      // make the overlap measured below as slow as the cut itself).
+      const alone = cuts && run.length === 1 && run[0]!.by.word !== undefined;
+      if (alone) sum = measureVolume(tools[0]!);
+      else if (cuts) {
         const lost: number[] = [];
         tools.forEach((t, i) => {
           const v = sharedVolume(acc, t);
@@ -204,7 +212,9 @@ function applyAll(
       if (acc !== part) acc.delete();
       acc = next;
       if (!good(next)) throw new Error('the kernel took away or added the wrong amount');
-      if (Math.abs(volumeOf(next) - before) > NOTHING + 1e-6 * before) changed = true;
+      const by = Math.abs(volumeOf(next) - before);
+      if (alone && by <= NOTHING + 1e-6 * before) throw new Refused('teen-cut-missed', missed(1));
+      if (by > NOTHING + 1e-6 * before) changed = true;
       tools.forEach((t) => t.delete());
       tools = [];
     }
@@ -225,7 +235,7 @@ function applyAll(
 function faceNow(
   part: Shape3D,
   ref: FaceRef,
-  p: PreparedHole | PreparedCopy,
+  p: PreparedHole | PreparedText | PreparedCopy,
   uses: string,
 ): { n: V3; d: number } {
   const k = readTopo(part);
@@ -315,6 +325,100 @@ export function applyHole(
   });
 }
 
+/** The letters standing out of the face, or the space cut into it. Both read from the front. */
+function wordSolid(f: TextItem, w: WordFrame): Shape3D {
+  const at = f.cut ? sub3(w.c, scale3(w.n, f.depth)) : w.c;
+  const plane = new Plane(at, w.x, w.n);
+  try {
+    return tidyOutlines(wordOutlines(f.text, f.size), f.size)
+      .sketchOnPlane(plane)
+      .extrude(f.depth) as Shape3D;
+  } finally {
+    plane.delete();
+  }
+}
+
+function countSolids(s: Shape3D): number {
+  const all = s.solids;
+  all.forEach((x) => x.delete());
+  return all.length;
+}
+
+/** Letters (or dots of an i) that cut nothing out of the part. */
+function lettersOff(part: Shape3D, word: Shape3D): number {
+  const all = word.solids;
+  try {
+    return all.filter((s) => sharedVolume(part, s) <= NOTHING).length;
+  } finally {
+    all.forEach((s) => s.delete());
+  }
+}
+
+/** Never throws. `part` stays the caller's; the new shape is the caller's too. */
+export function applyText(
+  part: Shape3D | null,
+  p: PreparedText,
+  order: number,
+  describe: Describe,
+): CopyResult {
+  const f = p.feature;
+  return attempt(f.name, f.id, describe, () => {
+    const empty = !part || part.faces.length === 0;
+    const onFace = 'face' in p.on;
+    if (empty && (onFace || f.cut)) throw noPart();
+    if (part && 'face' in p.on) faceNow(part, p.on.face, p, 'the text is on');
+    const pl = textPlane(f, p.sources);
+    if (!pl) throw new Error('no plane for the text');
+    const word = wordFrame(f, pl);
+    const by: Maker = {
+      order,
+      cuts: f.cut === true,
+      o: word.c,
+      word,
+      make: () => wordSolid(f, word),
+    };
+    const made: Repeatable[] = [{ by, move: STAY }];
+    if (empty) {
+      const alone = by.make(0);
+      const wrong = whyUnsound(alone);
+      if (!wrong) return { ok: true, shape: alone, made };
+      alone.delete();
+      throw new Error(wrong);
+    }
+    const missed = () =>
+      'the text misses the part, or sits where something is cut away already. Move it, or check the distances.';
+    const shape = applyAll(part, made, [], missed, missed());
+    try {
+      if (f.cut) {
+        const tool = by.make(0);
+        try {
+          const all = measureVolume(tool);
+          const off = volumeOf(part) - volumeOf(shape) < all * 0.999 ? lettersOff(part, tool) : 0;
+          if (off > 0)
+            throw new Refused(
+              'teen-cut-missed',
+              'some of its letters miss the part. Make them smaller, or move the text.',
+            );
+        } finally {
+          tool.delete();
+        }
+      }
+      // A word on a plane may stand on its own; one on a face is meant to be part of the part.
+      if (onFace && countSolids(shape) > countSolids(part))
+        throw new Refused(
+          'teen-loose',
+          f.cut
+            ? 'it is cut so deep that pieces fall out of the part. Make it less deep.'
+            : "some of its letters hang next to the part, so they aren't joined to it. Make them smaller, or move the text.",
+        );
+      return { ok: true, shape, made };
+    } catch (e) {
+      shape.delete();
+      throw e;
+    }
+  });
+}
+
 const TRY = {
   pattern: 'Try fewer copies, or a different space or direction.',
   circular: 'Check what it turns around, or try fewer copies.',
@@ -352,7 +456,10 @@ export function applyCopy(
     for (const id of f.of) for (const r of earlier.get(id) ?? []) add(there, r);
     const news: Repeatable[] = [];
     for (const { move } of p.moves)
-      for (const r of there) add(news, { by: r.by, move: after(move, r.move) });
+      for (const r of there) {
+        const to = after(move, r.move);
+        add(news, { by: r.by, move: r.by.word ? readableMove(to, r.by.word) : to });
+      }
     if (news.length === 0) throw new Refused('teen-cut-missed', onTop);
     // What a pattern made includes what it copied: repeating a row repeats all of it.
     return {

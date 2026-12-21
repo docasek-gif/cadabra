@@ -9,6 +9,7 @@ import { setOC } from 'replicad';
 import { buildTree, describeKernelError, heapBytes, partTopo } from './core';
 import { fontInstalled, installFont } from './font';
 import type { FeatureTree } from '../model/featureTree';
+import { teenItems } from '../model/teenTree';
 import { analyzeTree, exportTree } from './printCore';
 import type { FromWorker, ToWorker } from './protocol';
 
@@ -68,6 +69,9 @@ const ready = startEngine().then(
   },
 );
 
+const hasLetters = (tree: FeatureTree): boolean =>
+  tree.features.some((f) => f.kind === 'text') || teenItems(tree).some((x) => x.kind === 'text');
+
 /**
  * The letters font is only downloaded when a build has letters in it (the font parser
  * is part of the engine, but the 35 kB file is not needed until then). It is saved for
@@ -76,7 +80,7 @@ const ready = startEngine().then(
  */
 let fontLoading: Promise<void> | null = null;
 async function ensureFont(tree: FeatureTree): Promise<void> {
-  if (fontInstalled() || !tree.features.some((f) => f.kind === 'text')) return;
+  if (fontInstalled() || !hasLetters(tree)) return;
   fontLoading ??= (async () => {
     try {
       const res = await fetch(fontUrl, { cache: 'no-store' });
