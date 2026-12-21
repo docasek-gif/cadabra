@@ -113,14 +113,14 @@ export const RevolveIcon = (p: P) => (
 // Milestone 9.
 export const FilletIcon = (p: P) => (
   <Svg {...p}>
-    <path d="M4 20V6h7a9 9 0 0 1 9 9v5z" />
-    <path d="M13.5 6H20v6.5" stroke-dasharray="2 2" />
+    <path d="M4 20.5V5h1.5A14.5 14.5 0 0 1 20 19.5v1z" fill="currentColor" fill-opacity="0.18" />
+    <path d="M14 5h6v6" stroke-width="1.3" stroke-dasharray="1.8 2.2" />
   </Svg>
 );
 export const ChamferIcon = (p: P) => (
   <Svg {...p}>
-    <path d="M4 20V6h7l9 9v5z" />
-    <path d="M13.5 6H20v6.5" stroke-dasharray="2 2" />
+    <path d="M4 20.5V5h4l12 12v3.5z" fill="currentColor" fill-opacity="0.18" />
+    <path d="M14 5h6v6" stroke-width="1.3" stroke-dasharray="1.8 2.2" />
   </Svg>
 );
 export const ShellIcon = (p: P) => (

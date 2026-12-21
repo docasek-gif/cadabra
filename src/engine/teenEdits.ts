@@ -12,6 +12,7 @@ import {
   type Shape3D,
 } from 'replicad';
 import { faceTriangles, findEdges, findFaces, type Found } from '../model/partRefs';
+import { sameSurface } from '../model/partSources';
 import type { TeenProblem } from '../model/teenBasics';
 import type { ChamferItem, FilletItem, ShellItem } from '../model/teenTypes';
 import type { PreparedEdit } from '../model/teenValidate';
@@ -64,9 +65,10 @@ const TOO_BIG = {
     "the radius is too big for these edges. There isn't enough room to round them. Try a smaller one.",
   chamfer:
     "the size is too big for these edges. There isn't enough room to cut them. Try a smaller one.",
-  shell:
-    "walls this thick don't fit in the part. Try thinner walls. If the part has rounded edges, put the Shell before the Fillet.",
+  shell: "walls this thick don't fit in the part. Try thinner walls.",
 };
+/** The kernel can't hollow out most parts that already have rounded edges at the opening. */
+const SHELL_FIRST = ' Rounded edges can also get in the way: put the Shell before the Fillet.';
 
 function dressEdges(part: Shape3D, k: KernelTopo, f: FilletItem | ChamferItem, at: Set<number>) {
   const picked = [...at].map((i) => k.edges[i]!);
@@ -140,22 +142,27 @@ export function applyEdit(
             f.kind === 'fillet' ? 'rounds' : 'cuts',
           );
     const before = measureVolume(part);
+    const { faces, edges } = k.topo;
+    const rounded = edges.some(
+      (e) => e.smooth && sameSurface(faces[e.f[0]]!.surf, faces[e.f[1]]!.surf) !== 1,
+    );
+    const tooBig = TOO_BIG[f.kind] + (f.kind === 'shell' && rounded ? SHELL_FIRST : '');
     try {
       next = f.kind === 'shell' ? hollow(part, k, f, at) : dressEdges(part, k, f, at);
     } catch (e) {
-      throw new Refused('teen-wont-fit', TOO_BIG[f.kind], describe(e));
+      throw new Refused('teen-wont-fit', tooBig, describe(e));
     }
     const wrong =
       whyUnsound(next) ??
       (Math.abs(measureVolume(next) - before) <= 1e-6 * Math.max(1, before)
         ? 'nothing changed'
         : null);
-    if (wrong) throw new Refused('teen-wont-fit', TOO_BIG[f.kind], wrong);
+    if (wrong) throw new Refused('teen-wont-fit', tooBig, wrong);
     if (f.kind === 'shell') {
       const topo = k.topo;
       const closed = topo.faces.flatMap((_, i) => (at.has(i) ? [] : [faceTriangles(topo, i)]));
       if (!wallsHold(next.mesh(MESH_OPTIONS), topo.mesh, closed, f.t))
-        throw new Refused('teen-wont-fit', TOO_BIG.shell, 'the walls came out thinner than asked');
+        throw new Refused('teen-wont-fit', tooBig, 'the walls came out thinner than asked');
     }
     const shape = next;
     next = null;

@@ -218,8 +218,9 @@ test('picks follow an earlier edit; when their edge is gone it says so and can b
   // Fix it: pick another edge, drop the old one.
   await page.getByTestId('fail-edit').click();
   await expect(page.getByTestId('picks-lost')).toContainText("1 picked edge isn't there any more");
+  await expect(count(page)).toHaveText('Tap the edges on the part');
   await tapPart(page, 20, 0, 20);
-  await expect(count(page)).toHaveText('2 edges picked');
+  await expect(count(page)).toHaveText('1 edge picked');
   await page.getByTestId('picks-drop').click();
   await expect(count(page)).toHaveText('1 edge picked');
   await expect(page.getByTestId('picks-lost')).toHaveCount(0);

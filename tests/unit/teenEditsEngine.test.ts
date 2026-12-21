@@ -285,7 +285,7 @@ describe('shell', () => {
         'teen-wont-fit',
       );
     const e = failure(shell(block(), facingUp(), 12));
-    expect(e.message).toMatch(/^Shell 1: walls this thick don't fit in the part/);
+    expect(e.message).toBe("Shell 1: walls this thick don't fit in the part. Try thinner walls.");
     expect(e.fallback).toBeCloseTo(12_000, 3);
   });
 

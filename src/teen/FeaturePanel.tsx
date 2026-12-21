@@ -286,6 +286,7 @@ export function FeaturePanel({
   const edit = (d: EditFeature) => {
     const thing = d.kind === 'shell' ? 'face' : 'edge';
     const lost = picks?.lost ?? 0;
+    const there = picked - lost;
     const [label, hint] = EDIT_SIZE[d.kind];
     const mm = d.kind === 'fillet' ? d.r : d.kind === 'chamfer' ? d.d : d.t;
     return (
@@ -293,10 +294,10 @@ export function FeaturePanel({
         <div class="field">
           <strong>{d.kind === 'shell' ? 'Open faces' : 'Edges'}</strong>
           <div class="picks-row">
-            <span class={picked === 0 ? 'picks-none' : ''} data-testid="picks-count" role="status">
-              {picked === 0
+            <span class={there === 0 ? 'picks-none' : ''} data-testid="picks-count" role="status">
+              {there === 0
                 ? `Tap ${d.kind === 'shell' ? 'the faces to open' : 'the edges'} on the part`
-                : `${picked} ${thing}${picked === 1 ? '' : 's'} picked`}
+                : `${there} ${thing}${there === 1 ? '' : 's'} picked`}
             </span>
             {picked > 0 && (
               <button
@@ -407,7 +408,8 @@ export function FeaturePanel({
       {draft.kind === 'cut' && cut(draft)}
       {draft.kind === 'revolve' && revolve(draft)}
 
-      {error && (
+      {/* A lost pick has its own note above, with the way to fix it. */}
+      {error && !(edits && (picks?.lost ?? 0) > 0) && (
         <div class="fail-box" role="alert" data-testid="feature-error">
           <strong>This step can't be built</strong>
           <p>{error}</p>
