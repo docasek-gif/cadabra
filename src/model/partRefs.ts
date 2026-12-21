@@ -313,7 +313,7 @@ function findPieces(ref: EdgeRef, topo: PartTopo, sources: SourceSurface[]): Fou
 }
 
 /** Is point p (on the face's plane) inside face `f`? */
-function faceHolds(topo: PartTopo, f: number, p: V3, n: V3): boolean {
+export function faceHolds(topo: PartTopo, f: number, p: V3, n: V3): boolean {
   const [start, count] = faceTriangles(topo, f);
   for (let t = start; t < start + count; t++) {
     const [a, b, c] = corners(topo.mesh, t);

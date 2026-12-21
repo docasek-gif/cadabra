@@ -103,6 +103,20 @@ export function partAt(
   return face >= 0 ? { face } : null;
 }
 
+/** The face under a page point, and where on it (mm). */
+export function faceAt(
+  viewer: Viewer,
+  topo: PartTopo,
+  clientX: number,
+  clientY: number,
+): { face: number; p: V3 } | null {
+  const { origin: o, dir: d } = viewer.rayFromClient(clientX, clientY);
+  const hit = rayMesh(topo.mesh, [o.x, o.y, o.z], [d.x, d.y, d.z]);
+  const face = hit ? faceOfTriangle(topo, hit.triangle) : -1;
+  if (!hit || face < 0) return null;
+  return { face, p: [o.x + hit.t * d.x, o.y + hit.t * d.y, o.z + hit.t * d.z] };
+}
+
 function inSight(topo: PartTopo, eye: V3, p: V3): boolean {
   const dir = sub3(p, eye);
   const hit = rayMesh(topo.mesh, eye, dir);

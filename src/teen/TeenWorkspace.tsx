@@ -1,9 +1,10 @@
 // Cadabra Teen's workspace: sketches with typed sizes, and ordered features (extrude, cut,
-// revolve, fillet, chamfer, shell) in an editable feature tree with a rollback bar. Like the kid workspace, every
-// change goes through the ProjectEditor (undo, autosave, crash recovery), and the engine
+// revolve, hole, fillet, chamfer, shell, patterns, mirror) in an editable feature tree with a
+// rollback bar. Like the kid workspace, every change goes through the ProjectEditor (undo, autosave, crash recovery), and the engine
 // keeps showing the last model that built.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { EngineClient, type EngineSnapshot } from '../engine/client';
+import type { Bounds } from '../engine/core';
 import { track } from '../log/breadcrumbs';
 import { newId, type FeatureTree } from '../model/featureTree';
 import { flatFaceAt } from '../model/meshFaces';
@@ -16,6 +17,7 @@ import { sketchTags } from '../model/sketchTags';
 import { newSketch } from '../model/sketchEdit';
 import {
   activeItems,
+  copyableBefore,
   defaultSketchFor,
   deleteItems,
   dependentsOf,
@@ -24,6 +26,7 @@ import {
   hasContent,
   hasSolid,
   insertItem,
+  isCopyFeature,
   isEditFeature,
   nextName,
   renameItem,
@@ -37,13 +40,17 @@ import {
 import {
   AXIS_Y,
   type BasePlane,
+  type CircularItem,
   type EditFeature,
+  type HoleItem,
+  type MirrorItem,
   type PlaneRef,
   type SketchFeature,
   type SketchItem,
   type SketchPlane,
   type TeenFeature,
   type TeenItem,
+  type V3,
 } from '../model/teenTypes';
 import type { EditorSnapshot, ProjectEditor } from '../project/editor';
 import { closeBuild } from '../project/launch';
@@ -60,7 +67,18 @@ import { readTeenEdit, writeTeenEdit } from './editFlag';
 import { FeaturePanel, KIND_HINT, KIND_TITLE, type PicksInfo } from './FeaturePanel';
 import { foundPicks, keepPicks, pickCount, togglePick, type Tapped } from '../model/partPicks';
 import { edgesOfFace, wholeEdge } from '../model/partRefs';
-import { partAt, PickOverlay, usePartTopo, watchTaps } from './PartPicker';
+import {
+  axisOfFace,
+  holeFace,
+  mirrorAcross,
+  NOT_ROUND_NOTE,
+  startGap,
+  tapHole,
+} from '../model/placing';
+import { findFace } from '../model/partRefs';
+import { nothingPicked, type PlaceInfo } from './CopyFields';
+import { PlaceOverlay } from './PlaceOverlay';
+import { faceAt, partAt, PickOverlay, usePartTopo, watchTaps } from './PartPicker';
 import { SketchInteraction, type DimAsk, type Pick, type Tool } from './SketchInteraction';
 import { PREMADE_KINDS, PREMADE_LABELS, type PremadeKind } from '../model/premade';
 import { ShapeIcon } from '../workspace/ShapeIcons';
@@ -170,6 +188,16 @@ const EDIT_FEATURES: { kind: EditFeature['kind']; key: string }[] = [
   { kind: 'chamfer', key: 'C' },
   { kind: 'shell', key: 'L' },
 ];
+type CopyKind = 'pattern' | 'circular' | 'mirror';
+const COPY_FEATURES: { kind: CopyKind; key: string; label: string }[] = [
+  { kind: 'pattern', key: 'P', label: 'Pattern' },
+  { kind: 'circular', key: 'O', label: 'Circular' },
+  { kind: 'mirror', key: 'M', label: 'Mirror' },
+];
+/** Features placed by tapping a face of the part (the face stays as it is). */
+type PlacedFeature = HoleItem | CircularItem | MirrorItem;
+const isPlaced = (f: TeenFeature): f is PlacedFeature =>
+  f.kind === 'hole' || f.kind === 'circular' || f.kind === 'mirror';
 const PICK_CHIP: Record<EditFeature['kind'], string> = {
   fillet: 'Tap the edges to round',
   chamfer: 'Tap the edges to cut at a slant',
@@ -180,10 +208,12 @@ const NOTHING_HOVERED: { edges: number[]; faces: number[] } = { edges: [], faces
 const SHORTCUTS: [string, string][] = [
   ['S', 'New sketch'],
   ['E / X / R', 'Extrude / Cut / Revolve'],
+  ['H', 'Hole'],
   ['B / C / L', 'Fillet / Chamfer / Shell'],
+  ['P / O / M', 'Pattern / Circular pattern / Mirror'],
   ['V or Esc', 'Select (in a sketch)'],
   ['L / R / C / A', 'Line / Rectangle / Circle / Arc'],
-  ['P', 'Shapes: triangle, square, rectangle, pentagon, hexagon, octagon'],
+  ['P (in a sketch)', 'Shapes: triangle, square, rectangle, pentagon, hexagon, octagon'],
   ['D', 'Dimension: set a size'],
   ['T', 'Trim: cut off extra'],
   ['Enter', 'Finish sketch'],
@@ -239,6 +269,7 @@ export default function TeenWorkspace({
     if (mode.kind !== 'feature') return tree;
     // Nothing picked yet: there is nothing to build, so the part stays as it is.
     if (mode.isNew && isEditFeature(mode.draft) && pickCount(mode.draft) === 0) return tree;
+    if (mode.isNew && nothingPicked(mode.draft)) return tree;
     return mode.isNew ? insertItem(tree, mode.draft) : replaceItem(tree, mode.draft);
   }, [tree, mode]);
   const shownTree = useMemo(() => {
@@ -249,7 +280,8 @@ export default function TeenWorkspace({
     if (mode.kind === 'feature' && !mode.isNew) {
       const i = teenItems(work).findIndex((x) => x.id === mode.draft.id);
       // Edges and faces are picked on the part as this step makes it, without later steps.
-      if (i >= rollbackOf(work) || isEditFeature(mode.draft)) return rolledBackTo(work, i + 1);
+      if (i >= rollbackOf(work) || isEditFeature(mode.draft) || isPlaced(mode.draft))
+        return rolledBackTo(work, i + 1);
     }
     return work;
   }, [work, mode]);
@@ -279,7 +311,9 @@ export default function TeenWorkspace({
   // Milestone 9: picking edges and faces for a fillet, chamfer or shell. They come from the
   // part just before that step.
   const editing = mode.kind === 'feature' && isEditFeature(mode.draft) ? mode.draft : null;
-  const editId = editing?.id ?? null;
+  // Milestone 9b: a hole, circular pattern or mirror can be placed by tapping the part too.
+  const placing = mode.kind === 'feature' && isPlaced(mode.draft) ? mode.draft : null;
+  const editId = editing?.id ?? placing?.id ?? null;
   const before = useMemo(() => {
     if (!editId) return null;
     const i = teenItems(tree).findIndex((x) => x.id === editId);
@@ -292,6 +326,22 @@ export default function TeenWorkspace({
   );
   const pickedNow = [...new Set(found.flatMap((f) => (f.ok ? f.at : [])))];
   const [hover, setHover] = useState(NOTHING_HOVERED);
+  // The hole whose distances are shown, and "mirror across a face" waiting for its tap.
+  const [spot, setSpot] = useState<string | null>(null);
+  const [wantsFace, setWantsFace] = useState(false);
+  const holeAt = useMemo(
+    () =>
+      placing?.kind === 'hole' && topo.status === 'ready'
+        ? holeFace(placing, topo.topo, topo.sources)
+        : null,
+    [placing, topo],
+  );
+  const mirrorFace = useMemo(() => {
+    if (placing?.kind !== 'mirror' || !('face' in placing.plane) || topo.status !== 'ready')
+      return null;
+    const r = findFace(placing.plane.face, topo.topo, topo.sources);
+    return r.ok ? r.at[0]! : null;
+  }, [placing, topo]);
 
   const live = useRef({ tree, mode, tool, unit, sketch, shapeKind, typedMm, doneSketches });
   live.current = { tree, mode, tool, unit, sketch, shapeKind, typedMm, doneSketches };
@@ -299,6 +349,8 @@ export default function TeenWorkspace({
   const setMode = (m: WsMode) => {
     setWsMode(m);
     setNote(null);
+    setSpot(null);
+    setWantsFace(false);
     if (m.kind !== 'sketch') {
       setAsk(null);
       setSelection(null);
@@ -382,6 +434,25 @@ export default function TeenWorkspace({
     };
   }, [tree, printer, client]);
   const issues = check.status === 'done' ? checkPrintable(check.analysis, printer) : null;
+
+  // Milestone 9b: copies can make the part a lot bigger. When some of it lands off screen, the
+  // whole part is brought into view (never when it only shrinks or stays the same size).
+  const extent = useRef<Bounds | null>(null);
+  const modelBounds = engine.model?.bounds ?? null;
+  const copying = mode.kind === 'feature' && isCopyFeature(mode.draft);
+  useEffect(() => {
+    const was = extent.current;
+    extent.current = modelBounds;
+    if (!viewer || !copying || !was || !modelBounds) return;
+    const { min, max } = modelBounds;
+    const grew = [0, 1, 2].some(
+      (i) => min[i]! < was.min[i]! - 0.01 || max[i]! > was.max[i]! + 0.01,
+    );
+    if (!grew) return;
+    for (const x of [min[0], max[0]])
+      for (const y of [min[1], max[1]])
+        for (const z of [min[2], max[2]]) viewer.ensureVisible({ x, y, z });
+  }, [modelBounds, viewer, copying]);
 
   // --- Sketch editing -----------------------------------------------------------------
 
@@ -583,6 +654,60 @@ export default function TeenWorkspace({
     setMode({ kind: 'feature', draft, isNew: true });
   };
 
+  /** The part's middle has to be measured again: the Check tab shows it turned. */
+  const recentre = useRef<string | null>(null);
+  /** A hole, a pattern, a circular pattern or a mirror. */
+  const newOnPart = (kind: 'hole' | CopyKind) => {
+    const t = editor.tree;
+    if (!hasSolid(t)) {
+      setMode({ kind: 'part' });
+      setNote(`${KIND_TITLE[kind]} changes a part, and there is none yet. Make an Extrude first.`);
+      return;
+    }
+    track(`new ${kind}`);
+    const base = { id: newId(), name: nextName(t, kind) };
+    const inch = unit === 'in';
+    // Copy what was being looked at, or else the newest step that can be copied.
+    const can = copyableBefore(t, rollbackOf(t));
+    const last = can.find((x) => x.id === activeId) ?? can.at(-1);
+    const of = last ? [last.id] : [];
+    const bounds = engine.model?.bounds;
+    const mid = [0, 1, 2].map((i) =>
+      bounds ? Math.round((bounds.min[i]! + bounds.max[i]!) * 5000) / 10000 : 0,
+    ) as V3;
+    if (kind === 'circular') recentre.current = mode.kind === 'check' ? base.id : null;
+    const draft: TeenFeature =
+      kind === 'hole'
+        ? {
+            ...base,
+            kind,
+            at: [],
+            d: inch ? 6.35 : 5,
+            depth: inch ? 6.35 : 5,
+            through: true,
+          }
+        : kind === 'pattern'
+          ? {
+              ...base,
+              kind,
+              of,
+              a: { to: 'right', n: 2, gap: startGap(t, of, 'right', inch ? 3.175 : 1) },
+            }
+          : kind === 'circular'
+            ? { ...base, kind, of, axis: { o: mid, x: [0, 0, 1] }, n: 4, angle: 360 }
+            : { ...base, kind, of, plane: { base: 'right' }, whole: true };
+    setMode({ kind: 'feature', isNew: true, draft });
+  };
+  useEffect(() => {
+    if (placing?.kind !== 'circular' || recentre.current !== placing.id) return;
+    if (topo.status !== 'ready' || mode.kind !== 'feature') return;
+    recentre.current = null;
+    const b = topo.model.bounds;
+    if (!b) return;
+    const o = [0, 1, 2].map((i) => Math.round((b.min[i]! + b.max[i]!) * 5000) / 10000) as V3;
+    setWsMode({ ...mode, draft: { ...placing, axis: { ...placing.axis, o } } });
+  }, [topo, placing]);
+
   const okFeature = () => {
     if (mode.kind !== 'feature') return;
     track(mode.isNew ? `add ${mode.draft.kind}` : `change ${mode.draft.kind}`);
@@ -606,7 +731,7 @@ export default function TeenWorkspace({
     const t = editor.tree;
     const item = findItem(t, id);
     if (!item) return;
-    const deps = item.kind === 'sketch' ? dependentsOf(t, id).map((f) => f.id) : [];
+    const deps = dependentsOf(t, id).map((f) => f.id);
     if (deps.length > 0) {
       setMode({ kind: 'confirm', id, dependents: deps });
       return;
@@ -691,6 +816,44 @@ export default function TeenWorkspace({
     track(`pick ${'edge' in tap ? 'edge' : 'face'}`);
     setWsMode({ ...m, draft: r.draft });
   };
+  const tapPlace = (x: number, y: number) => {
+    const m = live.current.mode;
+    if (!viewer || topo.status !== 'ready' || m.kind !== 'feature' || !isPlaced(m.draft)) return;
+    const hit = faceAt(viewer, topo.topo, x, y);
+    if (!hit) return;
+    const d = m.draft;
+    if (d.kind === 'hole') {
+      const r = tapHole(d, hit.face, hit.p, topo.topo, topo.sources, unit === 'in' ? 3.175 : 1);
+      setNote(r.ok ? null : r.note);
+      if (!r.ok) return;
+      track('place hole');
+      setSpot(r.spot);
+      if (r.draft !== d) setWsMode({ ...m, draft: r.draft });
+    } else if (d.kind === 'circular') {
+      const axis = axisOfFace(topo.topo, hit.face, topo.sources);
+      setNote(axis ? null : NOT_ROUND_NOTE);
+      if (!axis) return;
+      track('pick axis');
+      setWsMode({ ...m, draft: { ...d, axis } });
+    } else if (wantsFace || 'face' in d.plane) {
+      const r = mirrorAcross(d, hit.face, topo.topo, topo.sources);
+      setNote(r.ok ? null : r.note);
+      if (!r.ok) return;
+      track('pick mirror face');
+      setWantsFace(false);
+      setWsMode({ ...m, draft: r.draft });
+    }
+  };
+  /** What a tap here would use, for a hole, a circular pattern or a mirror. */
+  const hoverPlace = (x: number, y: number): typeof NOTHING_HOVERED => {
+    if (!viewer || topo.status !== 'ready' || !placing) return NOTHING_HOVERED;
+    const face = faceAt(viewer, topo.topo, x, y)?.face ?? -1;
+    const surf = topo.topo.faces[face]?.surf.t;
+    if (placing.kind === 'circular')
+      return surf === 'tube' ? { edges: edgesOfFace(topo.topo, face), faces: [] } : NOTHING_HOVERED;
+    const wanted = placing.kind === 'hole' || wantsFace || 'face' in placing.plane;
+    return wanted && surf === 'plane' ? { edges: [], faces: [face] } : NOTHING_HOVERED;
+  };
   // A tap that came before the engine had the edges ready is kept, not lost.
   const early = useRef<{ x: number; y: number; touch: boolean } | null>(null);
   const picking = useRef<{
@@ -699,11 +862,12 @@ export default function TeenWorkspace({
   } | null>(null);
   picking.current = {
     tap: (x, y, touch) => {
-      if (!viewer || !editing) return;
+      if (!viewer || !(editing || placing)) return;
       if (topo.status !== 'ready') {
         early.current = { x, y, touch };
         return;
       }
+      if (!editing) return tapPlace(x, y);
       const hit = partAt(viewer, topo.topo, x, y, touch, editing.kind !== 'shell');
       if (hit) tapPart(hit);
     },
@@ -713,16 +877,18 @@ export default function TeenWorkspace({
           ? partAt(viewer, topo.topo, at.x, at.y, false, editing.kind !== 'shell')
           : null;
       const next =
-        !hit || topo.status !== 'ready'
-          ? NOTHING_HOVERED
-          : 'edge' in hit
-            ? { edges: wholeEdge(topo.topo, hit.edge), faces: [] }
-            : editing?.kind === 'shell'
-              ? {
-                  edges: [],
-                  faces: topo.topo.faces[hit.face]?.surf.t === 'plane' ? [hit.face] : [],
-                }
-              : { edges: edgesOfFace(topo.topo, hit.face), faces: [] };
+        at && placing
+          ? hoverPlace(at.x, at.y)
+          : !hit || topo.status !== 'ready'
+            ? NOTHING_HOVERED
+            : 'edge' in hit
+              ? { edges: wholeEdge(topo.topo, hit.edge), faces: [] }
+              : editing?.kind === 'shell'
+                ? {
+                    edges: [],
+                    faces: topo.topo.faces[hit.face]?.surf.t === 'plane' ? [hit.face] : [],
+                  }
+                : { edges: edgesOfFace(topo.topo, hit.face), faces: [] };
       setHover((h) =>
         h.edges.join() === next.edges.join() && h.faces.join() === next.faces.join() ? h : next,
       );
@@ -771,6 +937,30 @@ export default function TeenWorkspace({
     onDropLost: () => {
       if (mode.kind !== 'feature') return;
       setWsMode({ ...mode, draft: keepPicks(editing, (i) => found[i]?.ok === true) });
+    },
+  };
+
+  const placeInfo: PlaceInfo = {
+    status:
+      !placing || topo.status === 'ready'
+        ? 'ready'
+        : topo.status === 'failed'
+          ? 'failed'
+          : 'loading',
+    face: holeAt,
+    spot,
+    onSpot: setSpot,
+    copyable: (() => {
+      if (mode.kind !== 'feature') return [];
+      const i = items.findIndex((x) => x.id === mode.draft.id);
+      return copyableBefore(tree, i < 0 ? rollbackOf(tree) : i);
+    })(),
+    note: placing ? note : null,
+    gap: (of, to) => startGap(tree, of, to, unit === 'in' ? 3.175 : 1),
+    wantsFace,
+    onWantFace: (on) => {
+      setNote(null);
+      setWantsFace(on);
     },
   };
 
@@ -836,6 +1026,10 @@ export default function TeenWorkspace({
       else if (k === 'b') newEdit('fillet');
       else if (k === 'c') newEdit('chamfer');
       else if (k === 'l') newEdit('shell');
+      else if (k === 'h') newOnPart('hole');
+      else if (k === 'p') newOnPart('pattern');
+      else if (k === 'o') newOnPart('circular');
+      else if (k === 'm') newOnPart('mirror');
       else if (k === 'f' || k === '0') view('3d');
       else if (k === '1') view('top');
       else if (k === '2') view('front');
@@ -945,6 +1139,10 @@ export default function TeenWorkspace({
           unit={unit}
           error={featureError}
           picks={picksInfo}
+          place={placeInfo}
+          empty={
+            (editing !== null && pickCount(editing) === 0) || nothingPicked(mode.draft) || wantsFace
+          }
           onChange={(d) => setWsMode({ ...mode, draft: d })}
           onOk={okFeature}
           onCancel={() => setMode({ kind: 'part' })}
@@ -1234,6 +1432,17 @@ export default function TeenWorkspace({
     );
   })();
 
+  const placeChip =
+    placing?.kind === 'hole'
+      ? placing.at.length === 0
+        ? 'Tap a flat face where the hole goes'
+        : 'Tap the face for one more hole'
+      : wantsFace
+        ? 'Tap a flat face to mirror across'
+        : placing?.kind === 'circular' && !placing.axis.s?.length
+          ? 'Tap a round side to turn around it'
+          : null;
+
   const saveText =
     ed.saveStatus === 'failed'
       ? 'Not saved yet… trying again'
@@ -1335,6 +1544,21 @@ export default function TeenWorkspace({
         >
           Check
         </button>
+        <span class="tw-tabs-end">
+          <button type="button" title="Fit view (F)" onClick={() => view('3d')}>
+            <FitIcon size={20} />
+            <span>Fit</span>
+          </button>
+          <button
+            type="button"
+            title="Keyboard shortcuts (?)"
+            data-testid="shortcuts"
+            onClick={() => setKeysOpen(true)}
+          >
+            <KeysIcon size={20} />
+            <span>Shortcuts</span>
+          </button>
+        </span>
       </nav>
 
       <div class="tw-tools" role="toolbar" aria-label="Tools">
@@ -1418,6 +1642,18 @@ export default function TeenWorkspace({
               </button>
             ))}
             <span class="tool-sep" />
+            <button
+              type="button"
+              class="tool wide"
+              title="Hole (H)"
+              data-testid="tool-hole"
+              aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === 'hole'}
+              onClick={() => newOnPart('hole')}
+            >
+              <ItemIcon kind="hole" size={26} />
+              <span>Hole</span>
+              <small>{KIND_HINT.hole}</small>
+            </button>
             {EDIT_FEATURES.map(({ kind: k, key }) => (
               <button
                 type="button"
@@ -1434,20 +1670,21 @@ export default function TeenWorkspace({
               </button>
             ))}
             <span class="tool-sep" />
-            <button type="button" class="tool" title="Fit view (F)" onClick={() => view('3d')}>
-              <FitIcon />
-              <span>Fit</span>
-            </button>
-            <button
-              type="button"
-              class="tool"
-              title="Keyboard shortcuts (?)"
-              data-testid="shortcuts"
-              onClick={() => setKeysOpen(true)}
-            >
-              <KeysIcon />
-              <span>Shortcuts</span>
-            </button>
+            {COPY_FEATURES.map(({ kind: k, key, label }) => (
+              <button
+                type="button"
+                key={k}
+                class="tool wide"
+                title={`${KIND_TITLE[k]} (${key})`}
+                data-testid={`tool-${k}`}
+                aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === k}
+                onClick={() => newOnPart(k)}
+              >
+                <ItemIcon kind={k} size={26} />
+                <span>{label}</span>
+                <small>{KIND_HINT[k]}</small>
+              </button>
+            ))}
             {mode.kind === 'check' && (
               <button type="button" class="finish-btn blue" onClick={() => setPrintOpen(true)}>
                 <ExportIcon /> Export
@@ -1510,6 +1747,25 @@ export default function TeenWorkspace({
               faces={editing.kind === 'shell' ? pickedNow : []}
               hover={hover}
             />
+          )}
+          {viewer && placing && topo.status === 'ready' && (
+            <>
+              <PickOverlay
+                viewer={viewer}
+                topo={topo.topo}
+                edges={[]}
+                faces={holeAt ? [holeAt.face] : mirrorFace !== null ? [mirrorFace] : []}
+                hover={hover}
+              />
+              <PlaceOverlay
+                viewer={viewer}
+                draft={placing}
+                plane={holeAt?.plane ?? null}
+                spot={spot}
+                bounds={topo.model.bounds}
+                unit={unit}
+              />
+            </>
           )}
           {viewer && mode.kind === 'pick' && !mode.face && (
             <PlanesOverlay viewer={viewer} unit={unit} />
@@ -1634,10 +1890,13 @@ export default function TeenWorkspace({
             </p>
           )}
           {isFeatureMode(mode) && (
-            <p class={`where-chip ${editing ? 'face' : ''}`} data-testid="feature-chip">
+            <p
+              class={`where-chip ${editing || placeChip ? 'face' : ''}`}
+              data-testid="feature-chip"
+            >
               {editing
                 ? PICK_CHIP[editing.kind]
-                : `${KIND_TITLE[mode.draft.kind]}: ${KIND_HINT[mode.draft.kind]}`}
+                : (placeChip ?? `${KIND_TITLE[mode.draft.kind]}: ${KIND_HINT[mode.draft.kind]}`)}
             </p>
           )}
         </div>

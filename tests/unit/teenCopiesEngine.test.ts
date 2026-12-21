@@ -14,7 +14,6 @@ import {
   findSketch,
   insertItem,
   replaceItem,
-  setRollback,
   setSuppressed,
 } from '../../src/model/teenTree';
 import type { SketchPlane, TeenItem } from '../../src/model/teenTypes';
