@@ -290,9 +290,12 @@ export class Viewer {
     this.rebuildFloor();
   }
 
-  /** Point the camera at the whole model from a friendly three-quarter angle. */
-  fitToModel() {
-    const b = this.allBounds();
+  /**
+   * Point the camera at the whole model from a friendly three-quarter angle. `extra` = more to
+   * keep in view (teen: finished sketches that nothing is made from yet).
+   */
+  fitToModel(extra?: Bounds | null) {
+    const b = mergeBounds(this.allBounds(), extra ?? null);
     if (!b) {
       this.camera.position.set(150, -180, 140);
       this.camera.near = 1;
@@ -326,22 +329,7 @@ export class Viewer {
 
   /** The model plus every shape (holes and shapes off to the side are not in the model). */
   private allBounds(): Bounds | null {
-    const m = this.model?.bounds ?? null;
-    const s = this.shapeBounds;
-    if (!m) return s;
-    if (!s) return m;
-    return {
-      min: [
-        Math.min(m.min[0], s.min[0]),
-        Math.min(m.min[1], s.min[1]),
-        Math.min(m.min[2], s.min[2]),
-      ],
-      max: [
-        Math.max(m.max[0], s.max[0]),
-        Math.max(m.max[1], s.max[1]),
-        Math.max(m.max[2], s.max[2]),
-      ],
-    };
+    return mergeBounds(this.model?.bounds ?? null, this.shapeBounds);
   }
 
   /** If this point is off screen (or near the edge), bring the whole build into view. */
@@ -707,4 +695,14 @@ export class Viewer {
     }
     this.requestRender();
   }
+}
+
+/** Both boxes together (either may be missing). */
+function mergeBounds(m: Bounds | null, s: Bounds | null): Bounds | null {
+  if (!m) return s;
+  if (!s) return m;
+  return {
+    min: [Math.min(m.min[0], s.min[0]), Math.min(m.min[1], s.min[1]), Math.min(m.min[2], s.min[2])],
+    max: [Math.max(m.max[0], s.max[0]), Math.max(m.max[1], s.max[1]), Math.max(m.max[2], s.max[2])],
+  };
 }

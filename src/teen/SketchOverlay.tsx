@@ -16,10 +16,12 @@ import {
 import { planShape, shapeCorners } from '../model/sketchEdit';
 import type { PremadeKind } from '../model/premade';
 import type { SketchStatus } from '../model/sketchSolve';
+import type { SketchTags } from '../model/sketchTags';
+import { formatLength } from '../model/units';
 import { ORIGIN_ID, type P2, type SketchItem, type SketchPlane } from '../model/teenTypes';
 import type { Unit } from '../state/settings';
 import type { Viewer } from '../view/Viewer';
-import type { DimAsk, Pick, Preview, Tool } from './SketchInteraction';
+import { typedLineEnd, type DimAsk, type Pick, type Preview, type Tool } from './SketchInteraction';
 import { dimText } from './sizes';
 
 interface Props {
@@ -34,6 +36,11 @@ interface Props {
   shapeKind: PremadeKind;
   unit: Unit;
   onAsk: (ask: DimAsk) => void;
+  /** Fix 1: lines that can still be sized though the others decide them, and shapes that
+   * only miss their place. */
+  tags?: SketchTags;
+  /** Fix 1: a length typed for the next line (mm). */
+  typed?: number | null;
 }
 
 const BLUE = '#2f6fe4';
@@ -47,7 +54,7 @@ export function useViewerFrame(viewer: Viewer | null): number {
   return n;
 }
 
-function projector(viewer: Viewer, plane: SketchPlane) {
+export function projector(viewer: Viewer, plane: SketchPlane) {
   return (p: P2): { x: number; y: number } | null => {
     const w = toWorld(plane, p);
     const s = viewer.project({ x: w[0], y: w[1], z: w[2] });
@@ -55,7 +62,7 @@ function projector(viewer: Viewer, plane: SketchPlane) {
   };
 }
 
-function pathOf(pts: ({ x: number; y: number } | null)[]): string {
+export function pathOf(pts: ({ x: number; y: number } | null)[]): string {
   let d = '';
   let pen = false;
   for (const p of pts) {
@@ -80,7 +87,7 @@ function Tag({
   x: number;
   y: number;
   text: string;
-  kind: 'size' | 'missing';
+  kind: 'size' | 'missing' | 'soft';
   onClick: () => void;
   testId: string;
 }) {
@@ -115,6 +122,8 @@ export function SketchOverlay({
   shapeKind,
   unit,
   onAsk,
+  tags: more,
+  typed = null,
 }: Props) {
   useViewerFrame(viewer);
   const proj = projector(viewer, sketch.plane);
@@ -236,13 +245,80 @@ export function SketchOverlay({
     );
   }
 
+  // Fix 1: a line the other sizes decide right now, but that can still get a length of its
+  // own (the shape bends to fit): its length in a dashed box; tap it to type one.
+  for (const id of more?.bendable ?? []) {
+    const e = sketch.entities.find((x) => x.id === id);
+    if (!e || e.t !== 'line' || dimmed.has(e.id)) continue;
+    const m = entityMiddle(e, pts);
+    const a = pts.get(e.a);
+    const b = pts.get(e.b);
+    const c = m && proj(m);
+    if (!c || !a || !b) continue;
+    tags.push(
+      <Tag
+        key={`soft-${e.id}`}
+        x={c.x}
+        y={c.y}
+        text={formatLength(Math.hypot(b[0] - a[0], b[1] - a[1]), unit, 'teen')}
+        kind="soft"
+        onClick={() => onAsk({ kind: 'entity', id: e.id })}
+        testId={`soft-${e.id}`}
+      />,
+    );
+  }
+  // Fix 1: a shape that has its sizes but not its place gets one "position ?" tag, next to
+  // its first point (so an orange shape always has something to tap).
+  for (const id of more?.placeAt ?? []) {
+    const p = pts.get(id);
+    const c = p && proj(p);
+    if (!c) continue;
+    tags.push(
+      <Tag
+        key={`place-pt-${id}`}
+        x={c.x - 46}
+        y={c.y + 24}
+        text="position ?"
+        kind="missing"
+        onClick={() => onAsk({ kind: 'points', a: ORIGIN_ID, b: id })}
+        testId={`place-pt-${id}`}
+      />,
+    );
+  }
+
   // The rubber band.
   let band: string | null = null;
+  let live: { x: number; y: number; text: string } | null = null;
   const from = preview.placed[0];
   const hover = preview.hover;
   if (hover && from) {
-    if (tool === 'line') band = pathOf([proj(preview.placed.at(-1)!), proj(hover)]);
-    else if (tool === 'rect')
+    if (tool === 'line') {
+      // Fix 1: with a typed length the band shows exactly where the line will end.
+      const start = preview.placed.at(-1)!;
+      const end =
+        typed !== null && !preview.snapId
+          ? (typedLineEnd(start, preview.aim ?? hover, preview.hv, typed) ?? hover)
+          : hover;
+      band = pathOf([proj(start), proj(end)]);
+      const len = Math.hypot(end[0] - start[0], end[1] - start[1]);
+      const mid = proj([(start[0] + end[0]) / 2, (start[1] + end[1]) / 2]);
+      const a = proj(start);
+      const b = proj(end);
+      if (mid && a && b && len > 1e-6) {
+        // Beside the line (not on it), on its upper side, whatever way it runs.
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const n = Math.hypot(dx, dy) || 1;
+        let nx = dy / n;
+        let ny = -dx / n;
+        if (ny > 0 || (Math.abs(ny) < 1e-9 && nx < 0)) [nx, ny] = [-nx, -ny];
+        live = {
+          x: mid.x + nx * 16 * Math.abs(nx) * 1.8,
+          y: mid.y + ny * 14 + 4 * (1 - Math.abs(ny)),
+          text: formatLength(len, unit, 'teen'),
+        };
+      }
+    } else if (tool === 'rect')
       band = pathOf([
         proj(from),
         proj([hover[0], from[1]]),
@@ -321,6 +397,11 @@ export function SketchOverlay({
         );
       })}
       {band && <path d={band} class="sk-band" />}
+      {live && (
+        <text x={live.x} y={live.y} class="sk-live" text-anchor="middle" data-testid="live-length">
+          {live.text}
+        </text>
+      )}
       {hoverS && tool !== 'select' && tool !== 'trim' && tool !== 'dim' && (
         <circle cx={hoverS.x} cy={hoverS.y} r={4} class="sk-hover" />
       )}

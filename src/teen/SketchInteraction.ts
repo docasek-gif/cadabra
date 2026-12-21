@@ -13,6 +13,7 @@ import {
   addRect,
   dragPoint,
   planShape,
+  setDim,
   trimAt,
   type EditResult,
   type PRef,
@@ -37,6 +38,29 @@ export interface Preview {
   hv: 'h' | 'v' | null;
   /** Ready-made shapes: the pointer is down and has moved far enough to be a drag (a size). */
   drag?: boolean;
+  /** Fix 1: where the pointer really is on the plane (not snapped to the grid; flat/upright
+   * snapping applied), so a typed length can point exactly that way. */
+  aim?: P2 | null;
+}
+
+/**
+ * Fix 1: where a line from `from` ends when its length is typed: `len` mm toward `aim`
+ * (exactly flat or upright when `hv` says so). Null when there is no direction yet.
+ */
+export function typedLineEnd(
+  from: P2,
+  aim: P2 | null,
+  hv: 'h' | 'v' | null,
+  len: number,
+): P2 | null {
+  if (!aim) return null;
+  let dx = aim[0] - from[0];
+  let dy = aim[1] - from[1];
+  if (hv === 'h') dy = 0;
+  if (hv === 'v') dx = 0;
+  const d = Math.hypot(dx, dy);
+  if (d < 1e-6) return null;
+  return [from[0] + (len * dx) / d, from[1] + (len * dy) / d];
 }
 
 /** A request to type sizes: one entity, a pair of points, or one point's place. */
@@ -54,6 +78,9 @@ export interface SketchCallbacks {
   askDim: (ask: DimAsk) => void;
   note: (text: string) => void;
   changed: () => void;
+  /** Fix 1: a length typed for the next line (mm), if any; and "it was used". */
+  typedLength?: () => number | null;
+  typedUsed?: () => void;
 }
 
 const SNAP_PX_MOUSE = 10;
@@ -212,34 +239,37 @@ export class SketchInteraction {
     clientY: number,
     touch: boolean,
     from: P2 | null,
-  ): { ref: PRef; at: P2; snapId: string | null; hv: 'h' | 'v' | null } | null {
+  ): { ref: PRef; at: P2; snapId: string | null; hv: 'h' | 'v' | null; aim: P2 } | null {
     const sk = this.cb.sketch();
     if (!sk) return null;
     const id = this.nearestPoint(clientX, clientY, touch);
     if (id) {
       const at = pointMap(sk).get(id)!;
-      return { ref: { id }, at, snapId: id, hv: null };
+      return { ref: { id }, at, snapId: id, hv: null, aim: at };
     }
     const raw = this.planePoint(clientX, clientY);
     if (!raw) return null;
     const g = this.grid();
     let at: P2 = [Math.round(raw[0] / g) * g, Math.round(raw[1] / g) * g];
     let hv: 'h' | 'v' | null = null;
+    let aim: P2 = raw;
     if (from) {
       const ang = (Math.atan2(raw[1] - from[1], raw[0] - from[0]) * 180) / Math.PI;
       const a = Math.abs(ang);
       if (a < HV_DEG || a > 180 - HV_DEG) {
         at = [at[0], from[1]];
+        aim = [raw[0], from[1]];
         hv = 'h';
       } else if (Math.abs(a - 90) < HV_DEG) {
         at = [from[0], at[1]];
+        aim = [from[0], raw[1]];
         hv = 'v';
       }
     }
     // Snapping to the grid may land on an existing point: join it.
     const same = [...pointMap(sk)].find(([, p]) => dist2(p, at) < 1e-7);
-    if (same) return { ref: { id: same[0] }, at, snapId: same[0], hv };
-    return { ref: { at }, at, snapId: null, hv };
+    if (same) return { ref: { id: same[0] }, at, snapId: same[0], hv, aim };
+    return { ref: { at }, at, snapId: null, hv, aim };
   }
 
   // --- Pointer -----------------------------------------------------------------------------
@@ -297,6 +327,7 @@ export class SketchInteraction {
       hover: s?.at ?? null,
       snapId: s?.snapId ?? null,
       hv: s?.hv ?? null,
+      aim: s?.aim ?? null,
       ...(tool === 'shapes'
         ? {
             drag:
@@ -381,23 +412,7 @@ export class SketchInteraction {
         this.startAt(s.at, s.ref);
         return;
       }
-      const startRef = this.startRef!;
-      const r = addLine(sk, startRef, s.ref, s.hv ?? undefined);
-      if (!r.ok) {
-        if (r.why) this.cb.note(r.why);
-        return;
-      }
-      this.cb.commit(r.sketch);
-      const line = r.sketch.entities.find((x) => x.id === r.id);
-      const endId = line && line.t === 'line' ? line.b : null;
-      if (this.chainFirst === null && line && line.t === 'line') this.chainFirst = line.a;
-      // Back on the first point (or on any existing point that closes a loop): the shape is done.
-      if (endId && endId === this.chainFirst) {
-        this.reset();
-        return;
-      }
-      this.chainLast = endId;
-      this.startAt(s.at, endId ? { id: endId } : s.ref);
+      this.placeLine(sk, from, s);
       return;
     }
     if (tool === 'rect') {
@@ -421,6 +436,74 @@ export class SketchInteraction {
       }
       this.finish(addArc(sk, this.startRef!, this.secondRef!, s.at));
     }
+  }
+
+  /**
+   * The next line of a chain, to a clicked spot. Fix 1: when a length was typed, the line
+   * points at the spot but is exactly that long, and gets that length as its size (one undo
+   * step). Ending on an existing point (closing the shape) keeps that point; the typed length
+   * then goes through the usual sizing, which may bend the shape at a corner to fit.
+   */
+  private placeLine(
+    sk: SketchItem,
+    from: P2,
+    s: { ref: PRef; at: P2; snapId: string | null; hv: 'h' | 'v' | null; aim: P2 },
+  ) {
+    const typed = this.cb.typedLength?.() ?? null;
+    let to: PRef = s.ref;
+    let at = s.at;
+    if (typed !== null && !s.snapId) {
+      const end = typedLineEnd(from, s.aim, s.hv, typed);
+      if (!end) {
+        this.cb.note('Point where the line should go, then press Enter or click.');
+        return;
+      }
+      to = { at: end };
+      at = end;
+    }
+    const r = addLine(sk, this.startRef!, to, s.hv ?? undefined);
+    if (!r.ok) {
+      if (r.why) this.cb.note(r.why);
+      return;
+    }
+    let next = r.sketch;
+    let why: string | null = null;
+    if (typed !== null && r.id) {
+      this.cb.typedUsed?.();
+      const sized = setDim(next, { t: 'len', e: r.id }, typed);
+      if (sized.ok) next = sized.sketch;
+      else why = sized.why;
+    }
+    this.cb.commit(next);
+    // The line is drawn either way; say plainly why the typed length couldn't be used.
+    if (why) this.cb.note(`The line is drawn, but it can't be that long. ${why}`);
+    const line = next.entities.find((x) => x.id === r.id);
+    const endId = line && line.t === 'line' ? line.b : null;
+    if (this.chainFirst === null && line && line.t === 'line') this.chainFirst = line.a;
+    // Back on the first point (or on any existing point that closes a loop): the shape is done.
+    if (endId && endId === this.chainFirst) {
+      this.reset();
+      return;
+    }
+    this.chainLast = endId;
+    const endAt = endId ? (pointMap(next).get(endId) ?? at) : at;
+    this.startAt(endAt, endId ? { id: endId } : to);
+  }
+
+  /** Fix 1: Enter in the length box: place the next line toward the pointer. */
+  placeTyped(): boolean {
+    const sk = this.cb.sketch();
+    const from = this.preview.placed.at(-1) ?? null;
+    if (!sk || !from || this.cb.tool() !== 'line') return false;
+    const { hover, snapId, hv } = this.preview;
+    const aim = this.preview.aim ?? hover;
+    if (!aim || (!snapId && !typedLineEnd(from, aim, hv, 1))) {
+      this.cb.note('Now click where the line should go.');
+      return false;
+    }
+    const ref: PRef = snapId ? { id: snapId } : { at: aim };
+    this.placeLine(sk, from, { ref, at: hover ?? aim, snapId, hv, aim });
+    return true;
   }
 
   /** Shapes tool: a tap places the default size, press-drag-release sets the size. */

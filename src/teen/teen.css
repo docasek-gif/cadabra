@@ -950,3 +950,81 @@
   font-size: 12px;
   color: var(--tw-muted);
 }
+
+/* Fix pass 1: sizing while drawing, lines that can still be sized, finished sketches. */
+.sk-tag-soft rect {
+  fill: #fff;
+  stroke: #8794a8;
+  stroke-dasharray: 4 3;
+}
+.sk-tag-soft text {
+  fill: #4f5c70;
+  font-weight: 500;
+}
+.sk-live {
+  font:
+    600 12px system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  fill: var(--tw-blue);
+  stroke: #fff;
+  stroke-width: 3px;
+  paint-order: stroke;
+}
+.size-why {
+  font-size: 13px;
+  color: var(--tw-muted);
+  line-height: 1.35;
+}
+.draw-length {
+  border-color: var(--tw-blue);
+  background: var(--tw-blue-soft);
+}
+.draw-length .hint {
+  margin: 0;
+}
+.done-sketches {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+.done-sketch path {
+  fill: none;
+  stroke: var(--tw-blue);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.done-sketch circle {
+  fill: var(--tw-blue);
+}
+.done-sketch.active path {
+  stroke: var(--tw-ink);
+  stroke-width: 3.4;
+}
+.done-sketch.active circle {
+  fill: var(--tw-ink);
+}
+.done-label {
+  font:
+    600 12px system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  fill: var(--tw-blue);
+  stroke: #fff;
+  stroke-width: 3px;
+  paint-order: stroke;
+}
+.done-sketch.active .done-label {
+  fill: var(--tw-ink);
+}
+.make-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

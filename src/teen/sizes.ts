@@ -1,5 +1,6 @@
 // Sizes in the teen sketch screen: which rows to show when the teen picks something to
 // size, their state (set by you / fixed by other sizes / still free), and plain labels.
+import { canBend, whyFixed } from '../model/sketchBend';
 import { measure, type NewDim } from '../model/sketchEdit';
 import { buildGroups, sketchStatus } from '../model/sketchSolve';
 import { ORIGIN_ID, type SketchItem, type SkDim } from '../model/teenTypes';
@@ -16,7 +17,13 @@ export interface DimRow {
   /** The value now (mm, already × factor). */
   value: number;
   dimId?: string;
+  /** Fix 1: one plain sentence under the row (why it is fixed, or that the shape will bend). */
+  why?: string;
 }
+
+/** Shown under a line's Length when the other sizes decide it now but it can still be typed. */
+export const BEND_NOTE =
+  'The other sizes decide this length right now. Type a length and the shape bends at one corner to fit; your other sizes stay as they are.';
 
 function sameTarget(d: SkDim, t: NewDim): boolean {
   if (d.t !== t.t) return false;
@@ -59,7 +66,14 @@ export function dimRows(sk: SketchItem, ask: DimAsk): DimRow[] {
   if (ask.kind === 'entity') {
     const e = sk.entities.find((x) => x.id === ask.id);
     if (!e) return [];
-    if (e.t === 'line') return [row('Length', { t: 'len', e: e.id }, 1, st.lengthFixed.has(e.id))];
+    if (e.t === 'line') {
+      const r = row('Length', { t: 'len', e: e.id }, 1, st.lengthFixed.has(e.id));
+      // Fix 1: a line whose length only follows from the drawn angles can still be sized.
+      if (r.state === 'fixed' && canBend(sk, e.id))
+        return [{ ...r, state: 'free', why: BEND_NOTE }];
+      if (r.state === 'fixed') return [{ ...r, why: whyFixed(sk, e.id) }];
+      return [r];
+    }
     if (e.t === 'circle') return [row('Diameter', { t: 'r', e: e.id }, 2, false)];
     return [row('Radius', { t: 'r', e: e.id }, 1, false)];
   }

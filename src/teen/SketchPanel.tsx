@@ -23,6 +23,8 @@ interface Props {
   onDelete: () => void;
   onFinish: () => void;
   where: string;
+  /** Shown while the Line tool is drawing (Fix 1). */
+  drawLength?: DrawLength | null;
 }
 
 function SizeRow({
@@ -123,7 +125,66 @@ function SizeRow({
         )}
       </span>
       {bad && <span class="size-bad">Type a number, like 0.875 or 22 mm.</span>}
+      {row.why && (
+        <span class="size-why" data-testid="size-why">
+          {row.why}
+        </span>
+      )}
     </div>
+  );
+}
+
+/** Fix 1: while a line is being drawn, its length can be typed before its end is placed. */
+export interface DrawLength {
+  text: string;
+  /** The rubber band's length now (mm), shown greyed in the empty box. */
+  live: number | null;
+  bad: boolean;
+  inputRef: preact.RefObject<HTMLInputElement | null>;
+  onText: (t: string) => void;
+  /** Enter: place the line now (true), or keep the length for the next click (false). */
+  onEnter: () => void;
+  onClear: () => void;
+}
+
+function DrawLengthCard({ d, unit }: { d: DrawLength; unit: Unit }) {
+  return (
+    <section class="panel-card draw-length" data-testid="draw-length-card">
+      <h3>Next line</h3>
+      <div class="size-row">
+        <label>
+          <span class="size-label">Length</span>
+          <span class="size-input">
+            <input
+              ref={d.inputRef}
+              value={d.text}
+              inputMode="decimal"
+              placeholder={d.live !== null ? formatPlain(d.live, unit) : ''}
+              aria-label="Length of the next line"
+              aria-invalid={d.bad}
+              data-testid="draw-length"
+              onInput={(e) => d.onText(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  d.onEnter();
+                  e.currentTarget.blur();
+                } else if (e.key === 'Escape') {
+                  d.onClear();
+                  e.currentTarget.blur();
+                }
+              }}
+            />
+            <span class="unit">{unit}</span>
+          </span>
+        </label>
+        {d.bad && <span class="size-bad">Type a number, like 0.875 or 22 mm.</span>}
+      </div>
+      <p class="hint">
+        Type a length, then click where the line goes (or press Enter). Or just click to place its
+        end.
+      </p>
+    </section>
   );
 }
 
@@ -140,6 +201,7 @@ export function SketchPanel({
   onDelete,
   onFinish,
   where,
+  drawLength,
 }: Props) {
   const rows = ask ? dimRows(sketch, ask) : [];
   const title =
@@ -165,6 +227,8 @@ export function SketchPanel({
             ? 'Fully sized'
             : `${status.missing} size${status.missing === 1 ? '' : 's'} missing`}
       </p>
+
+      {drawLength && <DrawLengthCard d={drawLength} unit={unit} />}
 
       {title && (
         <section class="panel-card" data-testid="size-card">

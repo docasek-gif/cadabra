@@ -14,6 +14,7 @@ import { BASE_PLANES } from '../../src/model/sketchGeom';
 import type { SketchPlane } from '../../src/model/teenTypes';
 import { cut, extrude, ok, rectSketch, teenTree } from '../helpers/teen';
 import { circleSketch } from '../helpers/teen';
+import { addLine, addRect, type EditResult } from '../../src/model/sketchEdit';
 
 test.setTimeout(120_000);
 
@@ -911,4 +912,149 @@ test('Polish 1d kid: a hole stuck into a tube wall', async ({ page }) => {
   await page.mouse.move(5, 5);
   await page.waitForTimeout(800);
   await page.screenshot(shot('polish1d-hole-in-tube-wall'));
+});
+
+// ---- Fix pass 1 (teen): finished sketches stay visible; every line can be sized ----
+
+const F1_IN = 25.4;
+type F1Page = import('@playwright/test').Page;
+type F1Hook = NonNullable<Window['__cadabraTeen']>;
+
+/** Open a teen part that may have nothing built yet (waits for the engine, not a model). */
+async function f1Open(page: F1Page, name: string, tree: ReturnType<typeof emptyTree>) {
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'cadabra.settings.v1',
+      JSON.stringify({ mode: 'teen', unit: 'in', printer: 'bambu-p1s', drawUnlocked: false }),
+    ),
+  );
+  await page.goto('./');
+  const p = newProject({ name, tree });
+  await page.getByTestId('open-file').setInputFiles(fileOf('x.cadabra', projectToFile(p)));
+  await expect(page.getByTestId('teen-workspace')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => window.__cadabraTeen?.snapshot().status ?? null), {
+      timeout: 90_000,
+    })
+    .toBe('ready');
+}
+
+async function f1Point(page: F1Page, x: number, y: number, z: number) {
+  const p = await page.evaluate(
+    ([a, b, c]) => (window.__cadabraTeen as F1Hook).screenPoint(a!, b!, c!),
+    [x, y, z],
+  );
+  return p!;
+}
+
+async function f1SketchPoint(page: F1Page, x: number, y: number) {
+  const p = await page.evaluate(
+    ([a, b]) => (window.__cadabraTeen as F1Hook).sketchPoint(a!, b!),
+    [x, y],
+  );
+  return p!;
+}
+
+function f1Ok(r: EditResult) {
+  if (!r.ok) throw new Error(r.why);
+  return r;
+}
+
+/** The owner's shape: an uneven 4-sided outline drawn with the Line tool, 3 sides sized. */
+function f1UnevenQuad() {
+  const corners: [number, number][] = [
+    [0.3, 0.3],
+    [2.3, 0.5],
+    [2, 1.7],
+    [0.45, 1.4],
+  ];
+  let sk = newSketch('s1', 'Sketch 1', BASE_PLANES.top, { base: 'top' });
+  let last: string | null = null;
+  for (let i = 0; i < 4; i++) {
+    const to =
+      i === 3 ? { id: 'p1' } : { at: corners[i + 1]!.map((v) => v * F1_IN) as [number, number] };
+    const from = last
+      ? { id: last }
+      : { at: corners[0]!.map((v) => v * F1_IN) as [number, number] };
+    const r = f1Ok(addLine(sk, from, to));
+    sk = r.sketch;
+    const line = sk.entities.find((e) => e.id === r.id)!;
+    last = line.t === 'line' ? line.b : null;
+  }
+  [2, 1.25, 1.5].forEach((v, i) => {
+    sk = f1Ok(setDim(sk, { t: 'len', e: `e${i + 1}` }, v * F1_IN)).sketch;
+  });
+  return sk;
+}
+
+test('Fix 1 teen: a finished sketch stays visible and can be picked', async ({ page }) => {
+  const t = deskOrganizer(true);
+  // The pen holes are sketched but not cut yet.
+  await openTeen(page, { ...t, teen: t.teen!.slice(0, 3) });
+  await expect(page.getByTestId('done-s2')).toBeVisible();
+  const edge = await f1Point(page, (0.7 + 0.4375) * F1_IN, 1.75 * F1_IN, 2 * F1_IN);
+  await page.mouse.click(edge.x, edge.y);
+  await expect(page.getByTestId('item-make')).toBeVisible();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('fix1-finished-sketch'));
+});
+
+test('Fix 1 teen: the fourth side of an uneven shape can still be sized', async ({ page }) => {
+  await f1Open(page, 'Uneven shape', teenTree(f1UnevenQuad()));
+  await page.getByTestId('tree-s1').click();
+  await page.getByTestId('edit-sketch').click();
+  await expect(page.getByTestId('missing-pill')).toContainText('2 sizes missing');
+  await page.getByTestId('soft-e4').dispatchEvent('pointerdown');
+  await expect(page.getByTestId('size-why')).toBeVisible();
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('fix1-fourth-side'));
+});
+
+test('Fix 1 teen: typing a length while drawing a line', async ({ page }) => {
+  await f1Open(
+    page,
+    'Typed lengths',
+    teenTree(newSketch('s1', 'Sketch 1', BASE_PLANES.top, { base: 'top' })),
+  );
+  await page.getByTestId('tree-s1').click();
+  await page.getByTestId('edit-sketch').click();
+  await page.getByTestId('tool-line').click();
+  for (const [x, y] of [
+    [0.5, 0.5],
+    [3, 0.5],
+  ] as const) {
+    const p = await f1SketchPoint(page, x * F1_IN, y * F1_IN);
+    await page.mouse.click(p.x, p.y);
+  }
+  const aim = await f1SketchPoint(page, 2.6 * F1_IN, 1.9 * F1_IN);
+  await page.mouse.move(aim.x, aim.y, { steps: 4 });
+  await page.keyboard.type('1.5');
+  await expect(page.getByTestId('draw-length')).toHaveValue('1.5');
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('fix1-typed-length'));
+});
+
+test("Fix 1 teen: a line that can't be sized says why", async ({ page }) => {
+  let sk = f1Ok(
+    addRect(
+      newSketch('s1', 'Sketch 1', BASE_PLANES.top, { base: 'top' }),
+      { id: 'O' },
+      {
+        at: [1.8 * F1_IN, 1.2 * F1_IN],
+      },
+    ),
+  ).sketch;
+  sk = f1Ok(setDim(sk, { t: 'len', e: sk.entities[0]!.id }, 2 * F1_IN)).sketch;
+  await f1Open(page, 'Rectangle', teenTree(sk));
+  await page.getByTestId('tree-s1').click();
+  await page.getByTestId('edit-sketch').click();
+  await page.getByTestId('tool-select').click();
+  const top = await f1SketchPoint(page, 1 * F1_IN, 1.2 * F1_IN);
+  await page.mouse.click(top.x, top.y);
+  await expect(page.getByTestId('size-why')).toContainText('kept flat');
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(800);
+  await page.screenshot(shot('fix1-fixed-reason'));
 });
