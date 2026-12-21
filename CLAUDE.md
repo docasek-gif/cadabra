@@ -415,7 +415,7 @@ Polish 1d (`npx playwright test --project=screens -g "Polish 1d"`, 1194×834; on
 
 ## Blocked
 
-- **CI fix: paused at the owner's request (usage limit), on branch `ci-fix-linux` (`218cf89`, not merged, not pushed).** It fixes the 5 Linux e2e failures from GitHub run 50706618257: the download file-name checks now accept `_` for spaces; Turn part moved above the check's result lines, because Linux's wider font wraps them (see the "CI fix:" decisions). The subagent's own gate passed. **Left:** the coordinator's own gate on `ci-fix-linux` (lint, typecheck, prettier, unit, 5 e2e runs, build), then merge to `main`, push `main` (no force), watch the GitHub run and check the live site updates (`polish1b-teen-turn-part.png` has been regenerated with the new button order). Do NOT start Milestone 9.
+- **CI fix: done and merged into `main`, NOT pushed (owner: no push for now).** It fixes the 5 Linux e2e failures from GitHub run 50706618257 (see the "CI fix:" decisions). Coordinator's gate on `27c46e8`: lint, typecheck, prettier, 665 unit, build, 5/5 e2e runs (182/182). Not yet proven on GitHub's Linux runner: that happens at the next push.
 
 M6 unit tests take about 30 s (M5: 7 s): the real-kernel letter tests (every character, closed meshes, memory, fuzz) and ~50 more tests; most of the rest is the per-file jsdom start. The memory test runs 60 builds; the all-characters mesh test is one build per character.
 
