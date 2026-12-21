@@ -412,7 +412,7 @@ Polish 1d (`npx playwright test --project=screens -g "Polish 1d"`, 1194×834; on
 
 ## Blocked
 
-(nothing)
+- **GitHub CI failed on the Polish 1 push (2026-12-21, run 50706618257, commit `e95018d`).** The owner asked for `main` + tags `m2-done` … `m8-done`, `polish1a-done` … `polish1d-done`, `polish1-done` to be pushed (done, no force, no work branches). In the "test" job, lint, typecheck, unit tests and the browser install passed; **`npm run test:e2e` failed** (exit code 1, after about 8 minutes), so the build and the Pages deploy were skipped. The live site still serves the Milestone 2 version (`7c1da03`). Which tests failed is not known: the job log needs a GitHub login to read, and reading it with the stored git credential was refused. The same e2e suite passes locally on Windows (5/5 full runs, 182/182, Chromium + WebKit); CI runs on Linux. **Per the owner: not fixed, waiting for the owner.** Next step: read the log at the run's page on GitHub (Actions tab), then fix in a branch.
 
 M6 unit tests take about 30 s (M5: 7 s): the real-kernel letter tests (every character, closed meshes, memory, fuzz) and ~50 more tests; most of the rest is the per-file jsdom start. The memory test runs 60 builds; the all-characters mesh test is one build per character.
 
