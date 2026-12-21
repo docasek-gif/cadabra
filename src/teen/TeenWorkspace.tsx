@@ -1,9 +1,10 @@
 // Cadabra Teen's workspace: sketches with typed sizes, and ordered features (extrude, cut,
-// revolve) in an editable feature tree with a rollback bar. Like the kid workspace, every
-// change goes through the ProjectEditor (undo, autosave, crash recovery), and the engine
+// revolve, hole, fillet, chamfer, shell, 3D text, patterns, mirror) in an editable feature tree with a
+// rollback bar. Like the kid workspace, every change goes through the ProjectEditor (undo, autosave, crash recovery), and the engine
 // keeps showing the last model that built.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { EngineClient, type EngineSnapshot } from '../engine/client';
+import type { Bounds } from '../engine/core';
 import { track } from '../log/breadcrumbs';
 import { newId, type FeatureTree } from '../model/featureTree';
 import { flatFaceAt } from '../model/meshFaces';
@@ -15,13 +16,19 @@ import { shownSketches, sketchesBox } from '../model/sketchShow';
 import { sketchTags } from '../model/sketchTags';
 import { newSketch } from '../model/sketchEdit';
 import {
+  activeItems,
+  copyableBefore,
   defaultSketchFor,
   deleteItems,
   dependentsOf,
   findItem,
   findSketch,
   hasContent,
+  hasSolid,
   insertItem,
+  isCopyFeature,
+  isEditFeature,
+  isFeature,
   nextName,
   renameItem,
   replaceItem,
@@ -34,11 +41,18 @@ import {
 import {
   AXIS_Y,
   type BasePlane,
+  type CircularItem,
+  type EditFeature,
+  type HoleItem,
+  type MirrorItem,
   type PlaneRef,
+  type SketchFeature,
   type SketchItem,
   type SketchPlane,
   type TeenFeature,
   type TeenItem,
+  type TextItem,
+  type V3,
 } from '../model/teenTypes';
 import type { EditorSnapshot, ProjectEditor } from '../project/editor';
 import { closeBuild } from '../project/launch';
@@ -52,7 +66,25 @@ import type { Viewer } from '../view/Viewer';
 import { CubeLogo, RedoIcon, UndoIcon, PlusIcon, MinusIcon } from '../components/Icons';
 import { PrintSheet, type PrintCheck } from '../workspace/PrintSheet';
 import { readTeenEdit, writeTeenEdit } from './editFlag';
-import { FeaturePanel, KIND_HINT, KIND_TITLE } from './FeaturePanel';
+import { FeaturePanel, KIND_HINT, KIND_TITLE, type PicksInfo } from './FeaturePanel';
+import { foundPicks, keepPicks, pickCount, togglePick, type Tapped } from '../model/partPicks';
+import { edgesOfFace, wholeEdge } from '../model/partRefs';
+import {
+  axisOfFace,
+  holeFace,
+  mirrorAcross,
+  NOT_ROUND_NOTE,
+  startGap,
+  tapHole,
+  tapText,
+  textAt,
+} from '../model/placing';
+import { findFace } from '../model/partRefs';
+import { nothingPicked, type PlaceInfo } from './CopyFields';
+import { FixBox, useFixIts } from './FixIts';
+import { againLabel, type Fix } from '../model/fixIts';
+import { PlaceOverlay } from './PlaceOverlay';
+import { faceAt, onPlaneAt, partAt, PickOverlay, usePartTopo, watchTaps } from './PartPicker';
 import { SketchInteraction, type DimAsk, type Pick, type Tool } from './SketchInteraction';
 import { PREMADE_KINDS, PREMADE_LABELS, type PremadeKind } from '../model/premade';
 import { ShapeIcon } from '../workspace/ShapeIcons';
@@ -64,17 +96,15 @@ import { DoneSketches, doneSketchAt } from './DoneSketches';
 import {
   ArcIcon,
   CircleIcon,
-  CutIcon,
   DimIcon,
   ExportIcon,
-  ExtrudeIcon,
   FacePickIcon,
   FitIcon,
   FrontPlaneIcon,
+  ItemIcon,
   KeysIcon,
   LineIcon,
   RectIcon,
-  RevolveIcon,
   RightPlaneIcon,
   SelectIcon,
   SketchIcon,
@@ -153,14 +183,45 @@ const SKETCH_TOOLS: {
   { tool: 'shapes', label: 'Shapes', key: 'P', icon: <ShapeIcon kind="hexagon" size={26} /> },
 ];
 
+/** Features made from a sketch, and features that change the part, in toolbar order. */
+const SKETCH_FEATURES: { kind: SketchFeature['kind']; key: string }[] = [
+  { kind: 'extrude', key: 'E' },
+  { kind: 'cut', key: 'X' },
+  { kind: 'revolve', key: 'R' },
+];
+const EDIT_FEATURES: { kind: EditFeature['kind']; key: string }[] = [
+  { kind: 'fillet', key: 'B' },
+  { kind: 'chamfer', key: 'C' },
+  { kind: 'shell', key: 'L' },
+];
+type CopyKind = 'pattern' | 'circular' | 'mirror';
+const COPY_FEATURES: { kind: CopyKind; key: string; label: string }[] = [
+  { kind: 'pattern', key: 'P', label: 'Pattern' },
+  { kind: 'circular', key: 'O', label: 'Circular' },
+  { kind: 'mirror', key: 'M', label: 'Mirror' },
+];
+/** Features placed by tapping a face of the part (the face stays as it is). */
+type PlacedFeature = HoleItem | TextItem | CircularItem | MirrorItem;
+const isPlaced = (f: TeenFeature): f is PlacedFeature =>
+  f.kind === 'hole' || f.kind === 'text' || f.kind === 'circular' || f.kind === 'mirror';
+const PICK_CHIP: Record<EditFeature['kind'], string> = {
+  fillet: 'Tap the edges to round',
+  chamfer: 'Tap the edges to cut at a slant',
+  shell: 'Tap the flat faces to open',
+};
+const NOTHING_HOVERED: { edges: number[]; faces: number[] } = { edges: [], faces: [] };
+
 const SHORTCUTS: [string, string][] = [
   ['S', 'New sketch'],
   ['E / X / R', 'Extrude / Cut / Revolve'],
+  ['H / T', 'Hole / Text'],
+  ['B / C / L', 'Fillet / Chamfer / Shell'],
+  ['P / O / M', 'Pattern / Circular pattern / Mirror'],
   ['V or Esc', 'Select (in a sketch)'],
   ['L / R / C / A', 'Line / Rectangle / Circle / Arc'],
-  ['P', 'Shapes: triangle, square, rectangle, pentagon, hexagon, octagon'],
+  ['P (in a sketch)', 'Shapes: triangle, square, rectangle, pentagon, hexagon, octagon'],
   ['D', 'Dimension: set a size'],
-  ['T', 'Trim: cut off extra'],
+  ['T (in a sketch)', 'Trim: cut off extra'],
   ['Enter', 'Finish sketch'],
   ['Delete', 'Delete what is picked'],
   ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'],
@@ -212,6 +273,9 @@ export default function TeenWorkspace({
   // shows the part as it was just before that sketch.
   const work = useMemo(() => {
     if (mode.kind !== 'feature') return tree;
+    // Nothing picked yet: there is nothing to build, so the part stays as it is.
+    if (mode.isNew && isEditFeature(mode.draft) && pickCount(mode.draft) === 0) return tree;
+    if (mode.isNew && nothingPicked(mode.draft)) return tree;
     return mode.isNew ? insertItem(tree, mode.draft) : replaceItem(tree, mode.draft);
   }, [tree, mode]);
   const shownTree = useMemo(() => {
@@ -221,7 +285,9 @@ export default function TeenWorkspace({
     }
     if (mode.kind === 'feature' && !mode.isNew) {
       const i = teenItems(work).findIndex((x) => x.id === mode.draft.id);
-      if (i >= rollbackOf(work)) return rolledBackTo(work, i + 1);
+      // Edges and faces are picked on the part as this step makes it, without later steps.
+      if (i >= rollbackOf(work) || isEditFeature(mode.draft) || isPlaced(mode.draft))
+        return rolledBackTo(work, i + 1);
     }
     return work;
   }, [work, mode]);
@@ -248,12 +314,57 @@ export default function TeenWorkspace({
     [shownTree, failedIds, mode.kind],
   );
 
+  // Milestone 9: picking edges and faces for a fillet, chamfer or shell. They come from the
+  // part just before that step.
+  const editing = mode.kind === 'feature' && isEditFeature(mode.draft) ? mode.draft : null;
+  // Milestone 9b: a hole, circular pattern or mirror can be placed by tapping the part too.
+  const placing = mode.kind === 'feature' && isPlaced(mode.draft) ? mode.draft : null;
+  const editId = editing?.id ?? placing?.id ?? null;
+  const before = useMemo(() => {
+    if (!editId) return null;
+    const i = teenItems(tree).findIndex((x) => x.id === editId);
+    return i < 0 ? tree : rolledBackTo(tree, i);
+  }, [tree, editId]);
+  const topo = usePartTopo(client, before);
+  const found = useMemo(
+    () => (editing && topo.status === 'ready' ? foundPicks(editing, topo.topo, topo.sources) : []),
+    [editing, topo],
+  );
+  const pickedNow = [...new Set(found.flatMap((f) => (f.ok ? f.at : [])))];
+  const [hover, setHover] = useState(NOTHING_HOVERED);
+  // The hole whose distances are shown, and "mirror across a face" waiting for its tap.
+  const [spot, setSpot] = useState<string | null>(null);
+  const [wantsFace, setWantsFace] = useState(false);
+  const holeAt = useMemo(
+    () =>
+      placing?.kind === 'hole' && topo.status === 'ready'
+        ? holeFace(placing, topo.topo, topo.sources)
+        : null,
+    [placing, topo],
+  );
+  /** Where the text goes: the face it is on, or a plane. */
+  const textOn = useMemo(() => {
+    const on = placing?.kind === 'text' ? placing.on : undefined;
+    if (!on) return null;
+    if ('base' in on) return { face: null, plane: BASE_PLANES[on.base] };
+    return topo.status === 'ready' ? holeFace(on, topo.topo, topo.sources) : null;
+  }, [placing, topo]);
+  const placeFace = holeAt?.face ?? textOn?.face ?? null;
+  const mirrorFace = useMemo(() => {
+    if (placing?.kind !== 'mirror' || !('face' in placing.plane) || topo.status !== 'ready')
+      return null;
+    const r = findFace(placing.plane.face, topo.topo, topo.sources);
+    return r.ok ? r.at[0]! : null;
+  }, [placing, topo]);
+
   const live = useRef({ tree, mode, tool, unit, sketch, shapeKind, typedMm, doneSketches });
   live.current = { tree, mode, tool, unit, sketch, shapeKind, typedMm, doneSketches };
 
   const setMode = (m: WsMode) => {
     setWsMode(m);
     setNote(null);
+    setSpot(null);
+    setWantsFace(false);
     if (m.kind !== 'sketch') {
       setAsk(null);
       setSelection(null);
@@ -337,6 +448,25 @@ export default function TeenWorkspace({
     };
   }, [tree, printer, client]);
   const issues = check.status === 'done' ? checkPrintable(check.analysis, printer) : null;
+
+  // Milestone 9b: copies can make the part a lot bigger. When some of it lands off screen, the
+  // whole part is brought into view (never when it only shrinks or stays the same size).
+  const extent = useRef<Bounds | null>(null);
+  const modelBounds = engine.model?.bounds ?? null;
+  const copying = mode.kind === 'feature' && isCopyFeature(mode.draft);
+  useEffect(() => {
+    const was = extent.current;
+    extent.current = modelBounds;
+    if (!viewer || !copying || !was || !modelBounds) return;
+    const { min, max } = modelBounds;
+    const grew = [0, 1, 2].some(
+      (i) => min[i]! < was.min[i]! - 0.01 || max[i]! > was.max[i]! + 0.01,
+    );
+    if (!grew) return;
+    for (const x of [min[0], max[0]])
+      for (const y of [min[1], max[1]])
+        for (const z of [min[2], max[2]]) viewer.ensureVisible({ x, y, z });
+  }, [modelBounds, viewer, copying]);
 
   // --- Sketch editing -----------------------------------------------------------------
 
@@ -494,7 +624,31 @@ export default function TeenWorkspace({
 
   // --- Features ---------------------------------------------------------------------
 
-  const newFeature = (kind: TeenFeature['kind'], sketchId?: string) => {
+  /** A fillet, chamfer or shell: what it changes is picked next, on the part. */
+  const newEdit = (kind: EditFeature['kind']) => {
+    const t = editor.tree;
+    if (!hasSolid(t)) {
+      setMode({ kind: 'part' });
+      setNote(`${KIND_TITLE[kind]} changes a part, and there is none yet. Make an Extrude first.`);
+      return;
+    }
+    track(`new ${kind}`);
+    const base = { id: newId(), name: nextName(t, kind) };
+    const inch = unit === 'in';
+    const size = inch ? 3.175 : kind === 'shell' ? 2 : 3;
+    setMode({
+      kind: 'feature',
+      isNew: true,
+      draft:
+        kind === 'fillet'
+          ? { ...base, kind, edges: [], r: size }
+          : kind === 'chamfer'
+            ? { ...base, kind, edges: [], d: size }
+            : { ...base, kind, faces: [], t: size },
+    });
+  };
+
+  const newFeature = (kind: SketchFeature['kind'], sketchId?: string) => {
     const t = editor.tree;
     const sk = sketchId ? findSketch(t, sketchId) : defaultSketchFor(t);
     if (!sk) {
@@ -513,6 +667,90 @@ export default function TeenWorkspace({
           : { ...base, kind, axis: AXIS_Y, angle: 360 };
     setMode({ kind: 'feature', draft, isNew: true });
   };
+
+  /** The part's middle has to be measured again: the Check tab shows it turned. */
+  const recentre = useRef<string | null>(null);
+  /** A hole, a pattern, a circular pattern or a mirror. */
+  const newOnPart = (kind: 'hole' | CopyKind) => {
+    const t = editor.tree;
+    if (!hasSolid(t)) {
+      setMode({ kind: 'part' });
+      setNote(`${KIND_TITLE[kind]} changes a part, and there is none yet. Make an Extrude first.`);
+      return;
+    }
+    track(`new ${kind}`);
+    const base = { id: newId(), name: nextName(t, kind) };
+    const inch = unit === 'in';
+    // Copy what was being looked at, or else the newest step that can be copied.
+    const can = copyableBefore(t, rollbackOf(t));
+    const last = can.find((x) => x.id === activeId) ?? can.at(-1);
+    const of = last ? [last.id] : [];
+    const bounds = engine.model?.bounds;
+    const mid = [0, 1, 2].map((i) =>
+      bounds ? Math.round((bounds.min[i]! + bounds.max[i]!) * 5000) / 10000 : 0,
+    ) as V3;
+    if (kind === 'circular') recentre.current = mode.kind === 'check' ? base.id : null;
+    const draft: TeenFeature =
+      kind === 'hole'
+        ? {
+            ...base,
+            kind,
+            at: [],
+            d: inch ? 6.35 : 5,
+            depth: inch ? 6.35 : 5,
+            through: true,
+          }
+        : kind === 'pattern'
+          ? {
+              ...base,
+              kind,
+              of,
+              a: { to: 'right', n: 2, gap: startGap(t, of, 'right', inch ? 3.175 : 1) },
+            }
+          : kind === 'circular'
+            ? { ...base, kind, of, axis: { o: mid, x: [0, 0, 1] }, n: 4, angle: 360 }
+            : {
+                ...base,
+                kind,
+                of,
+                plane: { base: 'right' },
+                // A flipped copy of a part with text on it would read backwards.
+                ...(activeItems(t).some((x) => x.kind === 'text' && !x.suppressed)
+                  ? {}
+                  : { whole: true }),
+              };
+    setMode({ kind: 'feature', isNew: true, draft });
+  };
+  /** 3D text: on a face that is tapped next, or, with no part yet, on the Top plane. */
+  const newText = () => {
+    const t = editor.tree;
+    track('new text');
+    const inch = unit === 'in';
+    setMode({
+      kind: 'feature',
+      isNew: true,
+      draft: {
+        id: newId(),
+        kind: 'text',
+        name: nextName(t, 'text'),
+        text: 'Hello',
+        size: inch ? 9.525 : 10,
+        depth: inch ? 1.5875 : 1.5,
+        ...(hasSolid(t) ? {} : { on: { base: 'top' } }),
+        x: 0,
+        y: 0,
+      },
+    });
+  };
+  useLayoutEffect(() => {
+    if (placing?.kind !== 'circular' || recentre.current !== placing.id) return;
+    if (topo.status !== 'ready' || mode.kind !== 'feature') return;
+    recentre.current = null;
+    const b = topo.model.bounds;
+    if (!b) return;
+    const o = [0, 1, 2].map((i) => Math.round((b.min[i]! + b.max[i]!) * 5000) / 10000) as V3;
+    setWsMode({ ...mode, draft: { ...placing, axis: { ...placing.axis, o } } });
+  }, [topo, placing]);
 
   const okFeature = () => {
     if (mode.kind !== 'feature') return;
@@ -537,7 +775,7 @@ export default function TeenWorkspace({
     const t = editor.tree;
     const item = findItem(t, id);
     if (!item) return;
-    const deps = item.kind === 'sketch' ? dependentsOf(t, id).map((f) => f.id) : [];
+    const deps = dependentsOf(t, id).map((f) => f.id);
     if (deps.length > 0) {
       setMode({ kind: 'confirm', id, dependents: deps });
       return;
@@ -613,6 +851,182 @@ export default function TeenWorkspace({
     };
   }, [viewer, tapsSketches]);
 
+  const tapPart = (tap: Tapped) => {
+    const m = live.current.mode;
+    if (topo.status !== 'ready' || m.kind !== 'feature' || !isEditFeature(m.draft)) return;
+    const r = togglePick(m.draft, tap, topo.topo, topo.sources);
+    setNote(r.ok ? null : r.note);
+    if (!r.ok) return;
+    track(`pick ${'edge' in tap ? 'edge' : 'face'}`);
+    setWsMode({ ...m, draft: r.draft });
+  };
+  const tapPlace = (x: number, y: number) => {
+    const m = live.current.mode;
+    if (!viewer || m.kind !== 'feature' || !isPlaced(m.draft)) return;
+    const d = m.draft;
+    const hit = topo.status === 'ready' ? faceAt(viewer, topo.topo, x, y) : null;
+    if (d.kind === 'text' && !hit && d.on && 'base' in d.on) {
+      // Beside the part: somewhere else on the plane it is on.
+      const p = onPlaneAt(viewer, BASE_PLANES[d.on.base], x, y);
+      if (!p) return;
+      setNote(null);
+      setWsMode({ ...m, draft: { ...d, ...textAt(p, unit === 'in' ? 3.175 : 1) } });
+      return;
+    }
+    if (!hit || topo.status !== 'ready') return;
+    if (d.kind === 'text') {
+      const r = tapText(d, hit.face, hit.p, topo.topo, topo.sources, unit === 'in' ? 3.175 : 1);
+      setNote(r.ok ? null : r.note);
+      if (!r.ok) return;
+      track('place text');
+      setWsMode({ ...m, draft: r.draft });
+      return;
+    }
+    if (d.kind === 'hole') {
+      const r = tapHole(d, hit.face, hit.p, topo.topo, topo.sources, unit === 'in' ? 3.175 : 1);
+      setNote(r.ok ? null : r.note);
+      if (!r.ok) return;
+      track('place hole');
+      setSpot(r.spot);
+      if (r.draft !== d) setWsMode({ ...m, draft: r.draft });
+    } else if (d.kind === 'circular') {
+      const axis = axisOfFace(topo.topo, hit.face, topo.sources);
+      setNote(axis ? null : NOT_ROUND_NOTE);
+      if (!axis) return;
+      track('pick axis');
+      setWsMode({ ...m, draft: { ...d, axis } });
+    } else if (wantsFace || 'face' in d.plane) {
+      const r = mirrorAcross(d, hit.face, topo.topo, topo.sources);
+      setNote(r.ok ? null : r.note);
+      if (!r.ok) return;
+      track('pick mirror face');
+      setWantsFace(false);
+      setWsMode({ ...m, draft: r.draft });
+    }
+  };
+  /** What a tap here would use, for a hole, a circular pattern or a mirror. */
+  const hoverPlace = (x: number, y: number): typeof NOTHING_HOVERED => {
+    if (!viewer || topo.status !== 'ready' || !placing) return NOTHING_HOVERED;
+    const face = faceAt(viewer, topo.topo, x, y)?.face ?? -1;
+    const surf = topo.topo.faces[face]?.surf.t;
+    if (placing.kind === 'circular')
+      return surf === 'tube' ? { edges: edgesOfFace(topo.topo, face), faces: [] } : NOTHING_HOVERED;
+    const wanted =
+      placing.kind === 'hole' || placing.kind === 'text' || wantsFace || 'face' in placing.plane;
+    return wanted && surf === 'plane' ? { edges: [], faces: [face] } : NOTHING_HOVERED;
+  };
+  // A tap that came before the engine had the edges ready is kept, not lost.
+  const early = useRef<{ x: number; y: number; touch: boolean } | null>(null);
+  const picking = useRef<{
+    tap: (x: number, y: number, touch: boolean) => void;
+    hover: (at: { x: number; y: number } | null) => void;
+  } | null>(null);
+  picking.current = {
+    tap: (x, y, touch) => {
+      if (!viewer || !(editing || placing)) return;
+      if (topo.status !== 'ready' && (editing || topo.status !== 'failed')) {
+        early.current = { x, y, touch };
+        return;
+      }
+      if (!editing || topo.status !== 'ready') return tapPlace(x, y);
+      const hit = partAt(viewer, topo.topo, x, y, touch, editing.kind !== 'shell');
+      if (hit) tapPart(hit);
+    },
+    hover: (at) => {
+      const hit =
+        at && viewer && editing && topo.status === 'ready'
+          ? partAt(viewer, topo.topo, at.x, at.y, false, editing.kind !== 'shell')
+          : null;
+      const next =
+        at && placing
+          ? hoverPlace(at.x, at.y)
+          : !hit || topo.status !== 'ready'
+            ? NOTHING_HOVERED
+            : 'edge' in hit
+              ? { edges: wholeEdge(topo.topo, hit.edge), faces: [] }
+              : editing?.kind === 'shell'
+                ? {
+                    edges: [],
+                    faces: topo.topo.faces[hit.face]?.surf.t === 'plane' ? [hit.face] : [],
+                  }
+                : { edges: edgesOfFace(topo.topo, hit.face), faces: [] };
+      setHover((h) =>
+        h.edges.join() === next.edges.join() && h.faces.join() === next.faces.join() ? h : next,
+      );
+    },
+  };
+  useLayoutEffect(() => {
+    if (!viewer || !editId) return;
+    early.current = null;
+    const off = watchTaps(
+      viewer.canvas,
+      (x, y, touch) => picking.current?.tap(x, y, touch),
+      (at) => picking.current?.hover(at),
+    );
+    return () => {
+      off();
+      setHover(NOTHING_HOVERED);
+    };
+  }, [viewer, editId]);
+  // At once (not in a later useEffect): one that is still waiting runs at the start of the next
+  // render, with the step as it was before, and would undo a size typed in between.
+  useLayoutEffect(() => {
+    const e = early.current;
+    if (topo.status !== 'ready' || !e) return;
+    early.current = null;
+    picking.current?.tap(e.x, e.y, e.touch);
+  }, [topo]);
+
+  // If this step can't be built and the last good part was made from an older shape, show the
+  // part just before this step: edges must be picked on what is really there.
+  const viewSnap = useMemo(() => {
+    if (!editId || topo.status !== 'ready' || !before) return engine;
+    if (!engine.errors.some((e) => e.featureId === editId)) return engine;
+    const good = engine.goodTree;
+    const at = good ? teenItems(good).findIndex((x) => x.id === editId) : -1;
+    const goodBefore = good && (at < 0 ? good : rolledBackTo(good, at));
+    return goodBefore && samePart(goodBefore, before) ? engine : { ...engine, model: topo.model };
+  }, [engine, topo, before, editId]);
+
+  const picksInfo: PicksInfo | null = editing && {
+    status: topo.status === 'ready' || topo.status === 'failed' ? topo.status : 'loading',
+    lost: found.filter((f) => !f.ok).length,
+    note,
+    onClear: () => {
+      if (mode.kind !== 'feature') return;
+      setNote(null);
+      setWsMode({ ...mode, draft: keepPicks(editing, () => false) });
+    },
+    onDropLost: () => {
+      if (mode.kind !== 'feature') return;
+      setWsMode({ ...mode, draft: keepPicks(editing, (i) => found[i]?.ok === true) });
+    },
+  };
+
+  const placeInfo: PlaceInfo = {
+    status:
+      !placing || topo.status === 'ready' || (before && !hasSolid(before))
+        ? 'ready'
+        : topo.status === 'failed'
+          ? 'failed'
+          : 'loading',
+    face: holeAt,
+    spot,
+    onSpot: setSpot,
+    copyable: (() => {
+      if (mode.kind !== 'feature') return [];
+      const i = items.findIndex((x) => x.id === mode.draft.id);
+      return copyableBefore(tree, i < 0 ? rollbackOf(tree) : i);
+    })(),
+    note: placing ? note : null,
+    gap: (of, to) => startGap(tree, of, to, unit === 'in' ? 3.175 : 1),
+    wantsFace,
+    onWantFace: (on) => {
+      setNote(null);
+      setWantsFace(on);
+    },
+  };
+
   // --- Keyboard -----------------------------------------------------------------------
 
   useEffect(() => {
@@ -672,6 +1086,14 @@ export default function TeenWorkspace({
       else if (k === 'e') newFeature('extrude');
       else if (k === 'x') newFeature('cut');
       else if (k === 'r') newFeature('revolve');
+      else if (k === 'b') newEdit('fillet');
+      else if (k === 'c') newEdit('chamfer');
+      else if (k === 'l') newEdit('shell');
+      else if (k === 'h') newOnPart('hole');
+      else if (k === 't') newText();
+      else if (k === 'p') newOnPart('pattern');
+      else if (k === 'o') newOnPart('circular');
+      else if (k === 'm') newOnPart('mirror');
       else if (k === 'f' || k === '0') view('3d');
       else if (k === '1') view('top');
       else if (k === '2') view('front');
@@ -739,10 +1161,63 @@ export default function TeenWorkspace({
           ? mode.sketchId
           : null;
 
-  const featureError =
+  const draftError =
     mode.kind === 'feature'
-      ? (engine.errors.find((e) => e.featureId === mode.draft.id)?.message ?? null)
+      ? (engine.errors.find((e) => e.featureId === mode.draft.id) ?? null)
       : null;
+  const featureError = draftError?.message ?? null;
+  const draftEmpty =
+    mode.kind === 'feature' &&
+    ((editing !== null && pickCount(editing) === 0) || nothingPicked(mode.draft) || wantsFace);
+  const draftLost = (picksInfo?.lost ?? 0) > 0;
+  // Fix-it hints: for the step in the panel, or else for the one the banner is about.
+  const inPanel = draftError !== null && firstError?.featureId === draftError.featureId;
+  const fixable = inPanel ? (draftEmpty || draftLost ? null : draftError) : firstError;
+  const fixState = useFixIts(
+    client,
+    work,
+    engine.status === 'error' ? null : fixable,
+    engine.status !== 'ready',
+    unit,
+    !inPanel,
+  );
+  /** Keep what is in the panel, before going somewhere else to change something. */
+  const keepDraft = () => {
+    if (mode.kind !== 'feature' || draftEmpty) return;
+    const was = findItem(tree, mode.draft.id);
+    if (JSON.stringify(was) !== JSON.stringify(mode.draft) && work !== tree) editor.change(work);
+  };
+  const onFix = (fix: Fix) => {
+    track(`fix-it ${fix.key}`);
+    if (fix.do === 'undo') editor.undo();
+    else if (fix.do === 'kid') onMode('kid');
+    else if (fix.do === 'sketch') {
+      keepDraft();
+      openSketch(fix.id);
+    } else if (fix.do === 'open') {
+      const it = findItem(work, fix.id);
+      keepDraft();
+      if (it) pickItem(it);
+    } else {
+      const next = fix.edit(work);
+      const it = mode.kind === 'feature' ? findItem(next, mode.draft.id) : null;
+      const same = (a: FeatureTree, b: FeatureTree) => JSON.stringify(a) === JSON.stringify(b);
+      if (
+        mode.kind === 'feature' &&
+        it &&
+        isFeature(it) &&
+        same(replaceItem(next, mode.draft), work)
+      ) {
+        // Only the step in the panel changes: OK keeps it, Cancel doesn't.
+        setNote(null);
+        setWsMode({ ...mode, draft: it });
+        return;
+      }
+      keepDraft(); // its own undo step, so undoing the fix doesn't take it away
+      editor.change(next);
+      if (mode.kind === 'feature') setMode({ kind: 'part' });
+    }
+  };
 
   const panel = (() => {
     if (mode.kind === 'sketch' && sketch && status)
@@ -780,6 +1255,24 @@ export default function TeenWorkspace({
           isNew={mode.isNew}
           unit={unit}
           error={featureError}
+          picks={picksInfo}
+          place={placeInfo}
+          fixes={
+            inPanel &&
+            draftError && (
+              <FixBox
+                error={draftError}
+                state={{
+                  ...fixState,
+                  // This step's own panel is open already.
+                  open: fixState.open.filter((f) => f.do !== 'open'),
+                }}
+                below={false}
+                onFix={onFix}
+              />
+            )
+          }
+          empty={draftEmpty}
           onChange={(d) => setWsMode({ ...mode, draft: d })}
           onOk={okFeature}
           onCancel={() => setMode({ kind: 'part' })}
@@ -867,7 +1360,7 @@ export default function TeenWorkspace({
         <aside class="side-panel" data-testid="next-panel">
           <h2>Next step</h2>
           <p class="muted">What should {sk?.name ?? 'the sketch'} become?</p>
-          {(['extrude', 'cut', 'revolve'] as const).map((k) => (
+          {SKETCH_FEATURES.map(({ kind: k }) => (
             <button
               type="button"
               key={k}
@@ -875,7 +1368,7 @@ export default function TeenWorkspace({
               data-testid={`next-${k}`}
               onClick={() => newFeature(k, mode.sketchId)}
             >
-              {k === 'extrude' ? <ExtrudeIcon /> : k === 'cut' ? <CutIcon /> : <RevolveIcon />}
+              <ItemIcon kind={k} size={26} />
               <span>
                 <strong>{KIND_TITLE[k]}</strong>
                 <small>{KIND_HINT[k]}</small>
@@ -909,7 +1402,7 @@ export default function TeenWorkspace({
             // Fix 1: a finished sketch that nothing is made from yet: what it can become.
             <div class="make-btns" data-testid="item-make">
               <p class="muted">Or make it into:</p>
-              {(['extrude', 'cut', 'revolve'] as const).map((k) => (
+              {SKETCH_FEATURES.map(({ kind: k }) => (
                 <button
                   type="button"
                   key={k}
@@ -917,7 +1410,7 @@ export default function TeenWorkspace({
                   data-testid={`item-${k}`}
                   onClick={() => newFeature(k, it.id)}
                 >
-                  {k === 'extrude' ? <ExtrudeIcon /> : k === 'cut' ? <CutIcon /> : <RevolveIcon />}
+                  <ItemIcon kind={k} size={26} />
                   <span>
                     <strong>{KIND_TITLE[k]}</strong>
                     <small>{KIND_HINT[k]}</small>
@@ -1069,6 +1562,21 @@ export default function TeenWorkspace({
     );
   })();
 
+  const placeChip =
+    placing?.kind === 'hole'
+      ? placing.at.length === 0
+        ? 'Tap a flat face where the hole goes'
+        : 'Tap the face for one more hole'
+      : placing?.kind === 'text'
+        ? placing.on
+          ? 'Tap somewhere else to move the text'
+          : 'Tap a flat face where the text goes'
+        : wantsFace
+          ? 'Tap a flat face to mirror across'
+          : placing?.kind === 'circular' && !placing.axis.s?.length
+            ? 'Tap a round side to turn around it'
+            : null;
+
   const saveText =
     ed.saveStatus === 'failed'
       ? 'Not saved yet… trying again'
@@ -1170,109 +1678,171 @@ export default function TeenWorkspace({
         >
           Check
         </button>
+        <span class="tw-tabs-end">
+          <button type="button" title="Fit view (F)" onClick={() => view('3d')}>
+            <FitIcon size={20} />
+            <span>Fit</span>
+          </button>
+          <button
+            type="button"
+            title="Keyboard shortcuts (?)"
+            data-testid="shortcuts"
+            onClick={() => setKeysOpen(true)}
+          >
+            <KeysIcon size={20} />
+            <span>Shortcuts</span>
+          </button>
+        </span>
       </nav>
 
-      <div class="tw-tools" role="toolbar" aria-label="Tools">
-        {mode.kind === 'sketch' ? (
-          <>
-            {SKETCH_TOOLS.map((t) => (
+      <div class="tw-toolrow">
+        <div class="tw-tools" role="toolbar" aria-label="Tools">
+          {mode.kind === 'sketch' ? (
+            <>
+              {SKETCH_TOOLS.map((t) => (
+                <button
+                  type="button"
+                  key={t.tool}
+                  class="tool"
+                  aria-pressed={tool === t.tool}
+                  title={`${t.label} (${t.key})`}
+                  data-testid={`tool-${t.tool}`}
+                  onClick={() => chooseTool(t.tool)}
+                >
+                  {t.icon}
+                  <span>{t.label}</span>
+                </button>
+              ))}
+              <span class="tool-sep" />
               <button
                 type="button"
-                key={t.tool}
                 class="tool"
-                aria-pressed={tool === t.tool}
-                title={`${t.label} (${t.key})`}
-                data-testid={`tool-${t.tool}`}
-                onClick={() => chooseTool(t.tool)}
+                aria-pressed={tool === 'dim'}
+                title="Dimension (D)"
+                data-testid="tool-dim"
+                onClick={() => chooseTool('dim')}
               >
-                {t.icon}
-                <span>{t.label}</span>
+                <DimIcon />
+                <span>Dimension</span>
+                <small>set a size</small>
               </button>
-            ))}
-            <span class="tool-sep" />
-            <button
-              type="button"
-              class="tool"
-              aria-pressed={tool === 'dim'}
-              title="Dimension (D)"
-              data-testid="tool-dim"
-              onClick={() => chooseTool('dim')}
-            >
-              <DimIcon />
-              <span>Dimension</span>
-              <small>set a size</small>
-            </button>
-            <button
-              type="button"
-              class="tool"
-              aria-pressed={tool === 'trim'}
-              title="Trim (T)"
-              data-testid="tool-trim"
-              onClick={() => chooseTool('trim')}
-            >
-              <TrimIcon />
-              <span>Trim</span>
-              <small>cut off extra</small>
-            </button>
-            <button
-              type="button"
-              class="finish-btn"
-              data-testid="finish-sketch"
-              onClick={finishSketch}
-            >
-              Finish sketch
-            </button>
-          </>
-        ) : (
-          <>
+              <button
+                type="button"
+                class="tool"
+                aria-pressed={tool === 'trim'}
+                title="Trim (T)"
+                data-testid="tool-trim"
+                onClick={() => chooseTool('trim')}
+              >
+                <TrimIcon />
+                <span>Trim</span>
+                <small>cut off extra</small>
+              </button>
+              <button
+                type="button"
+                class="finish-btn"
+                data-testid="finish-sketch"
+                onClick={finishSketch}
+              >
+                Finish sketch
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                class="tool wide"
+                title="New sketch (S)"
+                data-testid="tool-sketch"
+                aria-pressed={mode.kind === 'pick'}
+                onClick={() => setMode({ kind: 'pick' })}
+              >
+                <SketchIcon />
+                <span>Sketch</span>
+                <small>draw on a plane</small>
+              </button>
+              {SKETCH_FEATURES.map(({ kind: k, key }) => (
+                <button
+                  type="button"
+                  key={k}
+                  class="tool wide"
+                  title={`${KIND_TITLE[k]} (${key})`}
+                  data-testid={`tool-${k}`}
+                  aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === k}
+                  onClick={() => newFeature(k)}
+                >
+                  <ItemIcon kind={k} size={26} />
+                  <span>{KIND_TITLE[k]}</span>
+                  <small>{KIND_HINT[k]}</small>
+                </button>
+              ))}
+              <span class="tool-sep" />
+              <button
+                type="button"
+                class="tool wide"
+                title="Hole (H)"
+                data-testid="tool-hole"
+                aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === 'hole'}
+                onClick={() => newOnPart('hole')}
+              >
+                <ItemIcon kind="hole" size={26} />
+                <span>Hole</span>
+                <small>{KIND_HINT.hole}</small>
+              </button>
+              {EDIT_FEATURES.map(({ kind: k, key }) => (
+                <button
+                  type="button"
+                  key={k}
+                  class="tool wide"
+                  title={`${KIND_TITLE[k]} (${key})`}
+                  data-testid={`tool-${k}`}
+                  aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === k}
+                  onClick={() => newEdit(k)}
+                >
+                  <ItemIcon kind={k} size={26} />
+                  <span>{KIND_TITLE[k]}</span>
+                  <small>{KIND_HINT[k]}</small>
+                </button>
+              ))}
+              <span class="tool-sep" />
+              {COPY_FEATURES.map(({ kind: k, key, label }) => (
+                <button
+                  type="button"
+                  key={k}
+                  class="tool wide"
+                  title={`${KIND_TITLE[k]} (${key})`}
+                  data-testid={`tool-${k}`}
+                  aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === k}
+                  onClick={() => newOnPart(k)}
+                >
+                  <ItemIcon kind={k} size={26} />
+                  <span>{label}</span>
+                  <small>{KIND_HINT[k]}</small>
+                </button>
+              ))}
+              {mode.kind === 'check' && (
+                <button type="button" class="finish-btn blue" onClick={() => setPrintOpen(true)}>
+                  <ExportIcon /> Export
+                </button>
+              )}
+            </>
+          )}
+        </div>
+        {mode.kind !== 'sketch' && (
+          <div class="tw-tools tw-words" role="toolbar" aria-label="Lettering">
             <button
               type="button"
               class="tool wide"
-              title="New sketch (S)"
-              data-testid="tool-sketch"
-              aria-pressed={mode.kind === 'pick'}
-              onClick={() => setMode({ kind: 'pick' })}
+              title="Text (T)"
+              data-testid="tool-text"
+              aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === 'text'}
+              onClick={newText}
             >
-              <SketchIcon />
-              <span>Sketch</span>
-              <small>draw on a plane</small>
+              <ItemIcon kind="text" size={26} />
+              <span>Text</span>
+              <small>{KIND_HINT.text}</small>
             </button>
-            {(['extrude', 'cut', 'revolve'] as const).map((k) => (
-              <button
-                type="button"
-                key={k}
-                class="tool wide"
-                title={`${KIND_TITLE[k]} (${k === 'extrude' ? 'E' : k === 'cut' ? 'X' : 'R'})`}
-                data-testid={`tool-${k}`}
-                aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === k}
-                onClick={() => newFeature(k)}
-              >
-                {k === 'extrude' ? <ExtrudeIcon /> : k === 'cut' ? <CutIcon /> : <RevolveIcon />}
-                <span>{KIND_TITLE[k]}</span>
-                <small>{KIND_HINT[k]}</small>
-              </button>
-            ))}
-            <span class="tool-sep" />
-            <button type="button" class="tool" title="Fit view (F)" onClick={() => view('3d')}>
-              <FitIcon />
-              <span>Fit</span>
-            </button>
-            <button
-              type="button"
-              class="tool"
-              title="Keyboard shortcuts (?)"
-              data-testid="shortcuts"
-              onClick={() => setKeysOpen(true)}
-            >
-              <KeysIcon />
-              <span>Shortcuts</span>
-            </button>
-            {mode.kind === 'check' && (
-              <button type="button" class="finish-btn blue" onClick={() => setPrintOpen(true)}>
-                <ExportIcon /> Export
-              </button>
-            )}
-          </>
+          </div>
         )}
       </div>
 
@@ -1293,7 +1863,7 @@ export default function TeenWorkspace({
 
         <div class="tw-stage">
           <ModelView
-            snapshot={engine}
+            snapshot={viewSnap}
             unit={unit}
             onRetry={() => client.retry()}
             onViewer={setViewer}
@@ -1320,6 +1890,45 @@ export default function TeenWorkspace({
           )}
           {viewer && doneSketches.length > 0 && (
             <DoneSketches viewer={viewer} sketches={doneSketches} activeId={activeId} />
+          )}
+          {viewer && editing && topo.status === 'ready' && (
+            <PickOverlay
+              viewer={viewer}
+              topo={topo.topo}
+              edges={editing.kind === 'shell' ? [] : pickedNow}
+              faces={editing.kind === 'shell' ? pickedNow : []}
+              hover={hover}
+            />
+          )}
+          {viewer && placing?.kind === 'text' && topo.status !== 'ready' && (
+            <PlaceOverlay
+              viewer={viewer}
+              draft={placing}
+              plane={textOn?.plane ?? null}
+              spot={null}
+              bounds={null}
+              unit={unit}
+            />
+          )}
+          {viewer && placing && topo.status === 'ready' && (
+            <>
+              <PickOverlay
+                viewer={viewer}
+                topo={topo.topo}
+                edges={[]}
+                outline={placing.kind === 'text'}
+                faces={placeFace !== null ? [placeFace] : mirrorFace !== null ? [mirrorFace] : []}
+                hover={hover}
+              />
+              <PlaceOverlay
+                viewer={viewer}
+                draft={placing}
+                plane={holeAt?.plane ?? textOn?.plane ?? null}
+                spot={spot}
+                bounds={topo.model.bounds}
+                unit={unit}
+              />
+            </>
           )}
           {viewer && mode.kind === 'pick' && !mode.face && (
             <PlanesOverlay viewer={viewer} unit={unit} />
@@ -1363,9 +1972,21 @@ export default function TeenWorkspace({
                     data-testid="fail-edit"
                     onClick={() => pickItem(failedItem)}
                   >
-                    Edit {failedItem.name}
+                    {firstError.code === 'teen-lost' || firstError.code === 'teen-picks'
+                      ? againLabel(failedItem)
+                      : `Edit ${failedItem.name}`}
                   </button>
                 )}
+                <FixBox
+                  error={firstError}
+                  state={{
+                    ...fixState,
+                    // "Edit …" above does the same, unless another step's panel is in the way.
+                    open: fixState.open.filter((f) => f.do !== 'open' || mode.kind === 'feature'),
+                  }}
+                  below
+                  onFix={onFix}
+                />
               </div>
             )}
 
@@ -1444,8 +2065,13 @@ export default function TeenWorkspace({
             </p>
           )}
           {isFeatureMode(mode) && (
-            <p class="where-chip">
-              {KIND_TITLE[mode.draft.kind]}: {KIND_HINT[mode.draft.kind]}
+            <p
+              class={`where-chip ${editing || placeChip ? 'face' : ''}`}
+              data-testid="feature-chip"
+            >
+              {editing
+                ? PICK_CHIP[editing.kind]
+                : (placeChip ?? `${KIND_TITLE[mode.draft.kind]}: ${KIND_HINT[mode.draft.kind]}`)}
             </p>
           )}
         </div>
@@ -1501,6 +2127,10 @@ export default function TeenWorkspace({
     </main>
   );
 }
+
+/** Are these two built from the same shapes and steps? */
+const samePart = (a: FeatureTree, b: FeatureTree): boolean =>
+  JSON.stringify([a.features, activeItems(a)]) === JSON.stringify([b.features, activeItems(b)]);
 
 function isFeatureMode(m: WsMode): m is { kind: 'feature'; draft: TeenFeature; isNew: boolean } {
   return m.kind === 'feature';

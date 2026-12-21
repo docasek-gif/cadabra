@@ -170,7 +170,7 @@
   border: 0;
   background: none;
   padding: 0 14px;
-  height: 40px;
+  height: 48px;
   font-weight: 600;
   color: var(--tw-muted) !important;
   border-bottom: 3px solid transparent;
@@ -187,7 +187,13 @@
   padding: 6px 10px;
   border-bottom: 1px solid var(--tw-line);
   flex: none;
-  height: 76px;
+  min-height: 86px;
+  /* Tools get narrower first (their hints take two lines); on a narrow window they go on to a
+     second row. Never hidden behind a sideways scroll. */
+  flex-wrap: wrap;
+}
+.tw-tools > * {
+  flex: none;
 }
 .tw-tools .tool {
   border: 0;
@@ -205,7 +211,28 @@
   font-size: 13px;
 }
 .tw-tools .tool.wide {
-  min-width: 100px;
+  flex: 1 1 72px;
+  min-width: 72px;
+  max-width: 112px;
+  padding: 4px 3px;
+}
+.tw-tools .tool.wide small {
+  white-space: normal;
+  line-height: 1.15;
+  min-height: 2.3em;
+  text-align: center;
+}
+.tw-tabs-end {
+  margin-left: auto;
+  display: flex;
+}
+.tw-tabs-end button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tw-tabs-end button:hover {
+  color: var(--tw-ink) !important;
 }
 .tw-tools .tool small {
   font-weight: 400;
@@ -1027,4 +1054,294 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* Milestone 9: picking edges and faces (fillet, chamfer, shell). */
+.pick-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: hidden;
+}
+.pick-overlay path {
+  fill: none;
+  stroke: var(--tw-blue);
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pick-overlay .hover-edge,
+.pick-overlay .hover-face path {
+  stroke-opacity: 0.4;
+}
+.pick-overlay .picked-edge.back,
+.pick-overlay .back path {
+  stroke-width: 2;
+  stroke-dasharray: 3 5;
+}
+.pick-overlay .picked-face path,
+.pick-overlay .hover-face path {
+  stroke-width: 2.5;
+}
+.pick-overlay .picked-face .fill {
+  fill: rgba(47, 111, 228, 0.22);
+  stroke: none;
+}
+.pick-overlay .hover-face .fill {
+  fill: rgba(47, 111, 228, 0.1);
+  stroke: none;
+}
+.picks-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+}
+.picks-none {
+  color: var(--tw-blue);
+  font-weight: 600;
+}
+.panel-note .panel-btn {
+  margin-top: 8px;
+}
+.panel-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Milestone 9b: holes, patterns and mirrors. */
+.choice.three button {
+  flex: 1 1 30%;
+}
+.choice button,
+.spot-btns button,
+.source-list button,
+.count-input button,
+.count-input input {
+  min-height: 48px;
+}
+.two-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.two-fields .field {
+  min-width: 0;
+  justify-content: flex-end;
+}
+.two-fields .size-input {
+  gap: 4px;
+}
+.spot-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.spot-btns button {
+  min-width: 48px;
+}
+.spot-btns button,
+.source-list button {
+  border: 1px solid #c8d0dc;
+  border-radius: 8px;
+  background: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+.spot-btns button[aria-pressed='true'],
+.source-list button[aria-pressed='true'],
+.panel-btn[aria-pressed='true'] {
+  background: var(--tw-blue-soft);
+  border-color: var(--tw-blue);
+}
+.source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.source-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  text-align: left;
+}
+.source-list svg {
+  color: var(--tw-blue);
+  flex: none;
+}
+.source-list .tick {
+  margin-left: auto;
+  color: var(--tw-blue);
+}
+.count-input {
+  display: flex;
+  gap: 6px;
+}
+.count-input button {
+  width: 48px;
+  flex: none;
+  font-size: 20px;
+}
+.count-input input {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  border: 1px solid #c8d0dc;
+  border-radius: 8px;
+}
+.count-input input[aria-invalid='true'] {
+  border-color: var(--tw-red);
+}
+.row-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.top-hint {
+  margin-top: -4px;
+  font-size: 13.5px;
+}
+.place-overlay path,
+.place-overlay line {
+  fill: none;
+  stroke: var(--tw-orange);
+  stroke-width: 2;
+}
+.place-overlay .spot {
+  stroke: var(--tw-blue);
+  stroke-width: 2;
+}
+.place-overlay .spot.active {
+  stroke-width: 4;
+}
+.place-overlay .measure {
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+.place-overlay .axis {
+  stroke-dasharray: 14 5 3 5;
+}
+.place-overlay .mirror-plane {
+  fill: rgba(47, 111, 228, 0.08);
+  stroke: var(--tw-blue);
+  stroke-width: 1.4;
+  stroke-dasharray: 6 4;
+}
+.place-overlay text {
+  font:
+    600 13px system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  fill: #b4520c;
+  stroke: #fff;
+  stroke-width: 3.5px;
+  paint-order: stroke;
+  text-anchor: middle;
+}
+.place-overlay .spot-no {
+  fill: var(--tw-blue);
+  dominant-baseline: central;
+}
+
+/* The error and Cancel / OK stay in sight when a feature's panel is longer than the screen. */
+.panel-dock {
+  position: sticky;
+  bottom: -14px;
+  margin: auto -16px -14px;
+  display: flex;
+  flex-direction: column;
+  /* The kept room of an error that is gone neither hides nor blocks what is behind it. */
+  pointer-events: none;
+}
+.panel-dock > * {
+  padding: 0 16px;
+}
+.error-room {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.panel-dock .fail-box,
+.panel-dock .panel-foot {
+  pointer-events: auto;
+}
+.panel-dock .panel-foot {
+  margin-top: 0;
+  padding: 8px 16px 14px;
+  background: #fff;
+}
+/* A box that gets the focus isn't left behind Cancel / OK. */
+.side-panel {
+  scroll-padding-bottom: 84px;
+}
+
+/* Milestone 9c: the Text tool sits at the end of the tool row. */
+.tw-toolrow {
+  display: flex;
+  border-bottom: 1px solid var(--tw-line);
+  flex: none;
+}
+.tw-toolrow .tw-tools {
+  flex: 1 1 0;
+  min-width: 0;
+  border-bottom: 0;
+}
+.tw-toolrow .tw-words {
+  flex: 0 0 auto;
+  padding-left: 9px;
+  border-left: 1px solid var(--tw-line);
+}
+
+/* Milestone 9c: fix-it hints, under the message of a step that can't be built. */
+.fix-box {
+  margin-top: 8px;
+  padding: 8px 10px 10px;
+  background: var(--tw-orange-soft);
+  border: 1px solid #f1c39c;
+  border-radius: 8px;
+}
+.fix-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: #b4520c;
+}
+.fix-box p {
+  margin: 6px 0 0;
+}
+.fix-btns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.fix-btns .panel-btn {
+  margin: 0;
+  min-height: 48px;
+  padding: 6px 14px;
+  text-align: left;
+  background: #fff;
+}
+.fix-btns .muted {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+}
+.panel-dock .fix-btns {
+  flex-direction: column;
+  align-items: stretch;
+}
+.fail-banner {
+  max-height: calc(100% - 74px);
+  overflow-y: auto;
+}
+.fail-banner.info {
+  max-height: none;
 }

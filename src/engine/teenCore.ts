@@ -1,14 +1,26 @@
-// Teen features with the CAD kernel: each prepared (already checked) feature turns its
-// sketch's closed shapes into a solid "tool" on the sketch plane, then joins it to the part
-// (extrude, revolve) or cuts it away (cut), strictly in list order. Never throws; a failure
-// names its feature and hands back the part as it was just before it.
+// Teen features with the CAD kernel, strictly in list order: a prepared (already checked)
+// extrude, cut or revolve turns its sketch's closed shapes into a solid "tool" on the sketch
+// plane, then joins it to the part or cuts it away; a fillet, chamfer or shell changes the
+// part itself (teenEdits.ts); holes, patterns and mirrors use and repeat such tools
+// (teenCopies.ts). Never throws; a failure names its feature and hands back the part as it
+// was just before it.
 import { draw, drawCircle, measureVolume, Plane, type Drawing, type Shape3D } from 'replicad';
 import { add3, scale3, sub3, toWorld } from '../model/sketchGeom';
 import { loopPolygon, type Loop, type Region } from '../model/sketchProfile';
 import { polygonArea } from '../model/outline';
-import type { PreparedFeature } from '../model/teenValidate';
+import {
+  isCopy,
+  isEdit,
+  isHole,
+  isText,
+  type PreparedFeature,
+  type PreparedSketchFeature,
+} from '../model/teenValidate';
 import type { SketchPlane, V3 } from '../model/teenTypes';
 import type { FeatureError } from '../model/validate';
+import { STAY } from '../model/copies';
+import { applyCopy, applyHole, applyText, reachFrom, type Repeatable } from './teenCopies';
+import { applyEdit } from './teenEdits';
 
 /** Kernel failure text for the log: set by core.ts (it knows how to read kernel exceptions). */
 export type Describe = (e: unknown) => string;
@@ -75,20 +87,8 @@ function fuseAll(parts: Shape3D[]): Shape3D {
   return acc;
 }
 
-/** How far "through all" must reach: past every corner of the part, both ways. */
-function throughLength(part: Shape3D, pl: SketchPlane): number {
-  const box = part.boundingBox;
-  const [min, max] = box.bounds;
-  box.delete();
-  let far = 0;
-  for (const x of [min[0], max[0]])
-    for (const y of [min[1], max[1]])
-      for (const z of [min[2], max[2]]) far = Math.max(far, Math.hypot(...sub3([x, y, z], pl.o)));
-  return far + 10;
-}
-
-/** The solid a feature adds or removes. */
-function makeTool(p: PreparedFeature, part: Shape3D | null): Shape3D {
+/** The solid a feature adds or removes. `reach`: how far "through all" goes, both ways. */
+function makeTool(p: PreparedSketchFeature, reach: number): Shape3D {
   const f = p.feature;
   const pl = p.plane;
   const neg = scale3(pl.n, -1);
@@ -101,8 +101,7 @@ function makeTool(p: PreparedFeature, part: Shape3D | null): Shape3D {
         else s = onPlane(r, pl).extrude(f.depth, { extrusionDirection: f.flip ? neg : pl.n });
       } else if (f.kind === 'cut') {
         if (f.through) {
-          const L = part ? throughLength(part, pl) : 10;
-          s = onPlane(r, pl, -L).extrude(2 * L, { extrusionDirection: pl.n });
+          s = onPlane(r, pl, -reach).extrude(2 * reach, { extrusionDirection: pl.n });
         } else {
           s = onPlane(r, pl).extrude(f.depth, { extrusionDirection: f.flip ? pl.n : neg });
         }
@@ -125,17 +124,72 @@ export type TeenResult =
   { ok: true; shape: Shape3D | null } | { ok: false; error: FeatureError; partial: Shape3D | null };
 
 /**
+ * Parts as they were right after a Text step. Letters are slow for the kernel (a second for a
+ * long word), so a change to a later step starts from here instead of doing them again.
+ */
+const kept: { key: string; shape: Shape3D; made: Map<string, Repeatable[]> }[] = [];
+const MAX_KEPT = 3;
+
+function keep(key: string, shape: Shape3D, made: Map<string, Repeatable[]>) {
+  kept.unshift({ key, shape: shape.clone(), made: new Map(made) });
+  kept.splice(MAX_KEPT).forEach((k) => k.shape.delete());
+}
+
+/**
  * Apply features in order, starting from `start` (the joined kid solids, or null). The
  * caller hands over `start` and owns whatever shape comes back (also `partial`).
+ * `keyOf`: everything the part is made of up to and including this step, as one string.
  */
 export function applyTeen(
   start: Shape3D | null,
   features: PreparedFeature[],
   describe: Describe,
+  keyOf?: (id: string) => string,
 ): TeenResult {
   let acc = start;
-  for (const p of features) {
+  // The shapes each step added or cut away, for the patterns and mirrors after it.
+  let made = new Map<string, Repeatable[]>();
+  let from = 0;
+  for (let i = features.length - 1; i >= 0 && keyOf; i--) {
+    if (!isText(features[i]!)) continue;
+    const key = keyOf(features[i]!.feature.id);
+    const hit = kept.find((k) => k.key === key);
+    if (!hit) continue;
+    acc?.delete();
+    acc = hit.shape.clone();
+    made = new Map(hit.made);
+    from = i + 1;
+    break;
+  }
+  for (const p of features.slice(from)) {
+    if (isEdit(p)) {
+      const r = applyEdit(acc, p, describe);
+      if (!r.ok) return { ok: false, error: r.error, partial: acc };
+      acc?.delete();
+      acc = r.shape;
+      continue;
+    }
+    if (isHole(p) || isText(p) || isCopy(p)) {
+      const r = isHole(p)
+        ? applyHole(acc, p, made.size, describe)
+        : isText(p)
+          ? applyText(acc, p, made.size, describe)
+          : applyCopy(acc, p, made, made.size, describe);
+      if (!r.ok) return { ok: false, error: r.error, partial: acc };
+      acc?.delete();
+      acc = r.shape;
+      made.set(p.feature.id, r.made);
+      if (isText(p) && keyOf) keep(keyOf(p.feature.id), acc, made);
+      continue;
+    }
     const f = p.feature;
+    const by = {
+      order: made.size,
+      cuts: f.kind === 'cut',
+      o: p.plane.o,
+      make: (reach: number) => makeTool(p, reach),
+    };
+    made.set(f.id, [{ by, move: STAY }]);
     let tool: Shape3D | null = null;
     try {
       if (f.kind === 'cut' && !acc) {
@@ -149,7 +203,7 @@ export function applyTeen(
           partial: acc,
         };
       }
-      tool = makeTool(p, acc);
+      tool = makeTool(p, acc ? reachFrom(acc, [p.plane.o]) : 10);
       if (!(measureVolume(tool) > 0)) throw new Error('the feature has no volume');
       if (!acc) {
         acc = tool;

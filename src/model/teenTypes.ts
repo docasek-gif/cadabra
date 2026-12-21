@@ -1,6 +1,7 @@
-// Teen mode's part of the feature tree: sketches and the features made from them
-// (extrude, cut, revolve), kept in order in `tree.teen`. Plain JSON, all lengths in mm,
-// Z up, like the rest of the tree. Kid shapes stay in `tree.features`, untouched.
+// Teen mode's part of the feature tree: sketches, the features made from them (extrude, cut,
+// revolve), the features that change the part's own edges and faces (fillet, chamfer, shell),
+// holes, 3D text, and the features that copy others (patterns, mirror; Milestone 9), kept in
+// order in `tree.teen`. Plain JSON, all lengths in mm, Z up, like the rest of the tree. Kid shapes stay in `tree.features`, untouched.
 //
 // Sketch data is made so that a constraint solver (Milestone 11) can be added without
 // breaking files: points have ids and entities refer to them (shared point = joined
@@ -84,11 +85,14 @@ export interface SketchItem extends ItemBase {
   dims: SkDim[];
 }
 
-interface FeatureItemBase extends ItemBase {
-  /** The sketch it is made from (must come before it in the list). */
-  sketch: string;
+interface FeatureBase extends ItemBase {
   /** Switched off: skipped when the part is built. */
   suppressed?: boolean;
+}
+
+interface FeatureItemBase extends FeatureBase {
+  /** The sketch it is made from (must come before it in the list). */
+  sketch: string;
 }
 
 /** Pull a sketch into 3D (adds material). */
@@ -119,10 +123,190 @@ export interface RevolveItem extends FeatureItemBase {
   angle: number;
 }
 
-export type TeenFeature = ExtrudeItem | CutItem | RevolveItem;
+// --- Features on the part's own edges and faces (Milestone 9) -----------------------------
+//
+// What was picked is remembered by geometry, never by the kernel's own edge and face numbers
+// (those change with every rebuild). partRefs.ts finds the picked things again.
+
+/**
+ * Which drawn thing made a surface of the part: item `i`, and the piece of it `p` ('end' or
+ * 'start' cap, or the id of the sketch line, circle or arc its side came from). `o`: the
+ * surface faces the same way as that piece's own direction, or the opposite way.
+ */
+export interface SurfaceSource {
+  i: string;
+  p: string;
+  o: 1 | -1;
+}
+
+/** One of the two surfaces that meet in a picked edge: which way it faces there (out of the
+ * material), and what made it when that is known. */
+export interface EdgeSide {
+  n: V3;
+  s?: SurfaceSource[];
+}
+
+/** A picked edge: where it was (start, middle, end) and which two surfaces met in it. */
+export interface EdgeRef {
+  k: 'line' | 'circle' | 'curve';
+  a: V3;
+  m: V3;
+  b: V3;
+  /** A circle's (or arc's) axis direction. */
+  x?: V3;
+  f: [EdgeSide, EdgeSide];
+  /** It was the only edge between those two surfaces. */
+  one?: true;
+}
+
+/** A picked flat face: a point well inside it, which way it faces, and what made it. */
+export interface FaceRef {
+  p: V3;
+  n: V3;
+  s?: SurfaceSource[];
+  /** It was the only face on its plane facing that way. */
+  one?: true;
+}
+
+/** Round edges off. */
+export interface FilletItem extends FeatureBase {
+  kind: 'fillet';
+  edges: EdgeRef[];
+  r: number;
+}
+
+/** Cut edges at a slant (the same distance on both sides). */
+export interface ChamferItem extends FeatureBase {
+  kind: 'chamfer';
+  edges: EdgeRef[];
+  d: number;
+}
+
+/** Hollow the part out, leaving walls `t` thick; the picked faces are open. */
+export interface ShellItem extends FeatureBase {
+  kind: 'shell';
+  faces: FaceRef[];
+  t: number;
+}
+
+// --- Holes and copies (Milestone 9b) ------------------------------------------------------
+
+/** One hole of a Hole step: where its middle is on the face, measured from the part's origin
+ * dropped onto it (the same across and up as a sketch on that face). The id never changes. */
+export interface HoleSpot {
+  id: string;
+  x: number;
+  y: number;
+}
+
+/** A wider top for a screw head: a round pocket (`h` deep), or a 90° slope. `d` = its width. */
+export type HoleTop = { t: 'bore'; d: number; h: number } | { t: 'sink'; d: number };
+
+/** Round holes, straight into a flat face. */
+export interface HoleItem extends FeatureBase {
+  kind: 'hole';
+  /** Missing until a face is tapped. */
+  face?: FaceRef;
+  at: HoleSpot[];
+  /** How wide (the diameter). */
+  d: number;
+  depth: number;
+  /** All the way through everything under the face. */
+  through: boolean;
+  top?: HoleTop;
+}
+
+// --- 3D text (Milestone 9c) -----------------------------------------------------------------
+
+export type QuarterTurn = 0 | 90 | 180 | 270;
+
+/** A word in 3D letters, standing out of a flat face (or a plane), or cut into it. */
+export interface TextItem extends FeatureBase {
+  kind: 'text';
+  text: string;
+  /** How tall the capital letters are. */
+  size: number;
+  /** How far the letters stand out, or how deep they are cut. */
+  depth: number;
+  cut?: boolean;
+  /** Missing until a face is tapped or a plane is picked. */
+  on?: { base: BasePlane } | { face: FaceRef };
+  /** The middle of the word, measured on the face like a hole's middle. */
+  x: number;
+  y: number;
+  /** Turned on the face, counter-clockwise. */
+  turn?: QuarterTurn;
+}
+
+interface CopyBase extends FeatureBase {
+  /** The features it copies (each comes before it in the list). */
+  of: string[];
+}
+
+export type Toward = 'right' | 'left' | 'back' | 'front' | 'up' | 'down';
+
+/** `n` counts the one that is there already; `gap` is from each one to the next. */
+export interface RowStep {
+  to: Toward;
+  n: number;
+  gap: number;
+}
+
+/** Copies in a line, or in a grid when there is a second direction. */
+export interface PatternItem extends CopyBase {
+  kind: 'pattern';
+  a: RowStep;
+  b?: RowStep;
+}
+
+/** A line to turn around: through `o` along `x`. `s`: what made the round side it was picked
+ * from; the axis then follows that side. */
+export interface AxisRef {
+  o: V3;
+  x: V3;
+  s?: SurfaceSource[];
+}
+
+/** Copies around an axis. `n` counts the one that is there already. 360° = all the way round,
+ * evenly spaced; less = from the first to the last. */
+export interface CircularItem extends CopyBase {
+  kind: 'circular';
+  axis: AxisRef;
+  n: number;
+  angle: number;
+}
+
+/** A mirrored copy on the other side of a plane or flat face. */
+export interface MirrorItem extends CopyBase {
+  kind: 'mirror';
+  plane: { base: BasePlane } | { face: FaceRef };
+  /** Mirror the whole part as it is at this step (then `of` isn't used). */
+  whole?: boolean;
+}
+
+/** Features made from a sketch. */
+export type SketchFeature = ExtrudeItem | CutItem | RevolveItem;
+/** Features that change the part as it is at that step (no sketch of their own). */
+export type EditFeature = FilletItem | ChamferItem | ShellItem;
+/** Features that repeat earlier features. */
+export type CopyFeature = PatternItem | CircularItem | MirrorItem;
+export type TeenFeature = SketchFeature | EditFeature | HoleItem | TextItem | CopyFeature;
 export type TeenItem = SketchItem | TeenFeature;
 export type TeenKind = TeenItem['kind'];
-export const TEEN_KINDS: readonly TeenKind[] = ['sketch', 'extrude', 'cut', 'revolve'];
+export const TEEN_KINDS: readonly TeenKind[] = [
+  'sketch',
+  'extrude',
+  'cut',
+  'revolve',
+  'fillet',
+  'chamfer',
+  'shell',
+  'hole',
+  'text',
+  'pattern',
+  'circular',
+  'mirror',
+];
 export const AXIS_X = 'X';
 export const AXIS_Y = 'Y';
 
@@ -131,3 +315,7 @@ export const MAX_SKETCH_POINTS = 300;
 export const MAX_SKETCH_ENTITIES = 300;
 export const MAX_SKETCH_DIMS = 300;
 export const MAX_TEEN_ITEMS = 120;
+/** Picked edges (or faces) in one feature. */
+export const MAX_PICKS = 100;
+/** Copies one pattern or mirror may make, and holes in one Hole step (keeps rebuilds quick). */
+export const MAX_COPIES = 100;

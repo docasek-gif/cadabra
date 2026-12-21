@@ -2,7 +2,7 @@
 // structure readable, are the numbers numbers. Deeper checks (closed shapes, crossing lines,
 // references) are in teenValidate.ts, which only the engine and the teen workspace load.
 import type { FeatureError } from './validate';
-import { MAX_TEEN_ITEMS, TEEN_KINDS } from './teenTypes';
+import { MAX_COPIES, MAX_PICKS, MAX_TEEN_ITEMS, TEEN_KINDS } from './teenTypes';
 
 // eslint-disable-next-line no-control-regex
 const CONTROLS = /[\u0000-\u001f\u007f]+/g;
@@ -16,7 +16,16 @@ export type TeenProblem =
   | 'teen-axis'
   | 'teen-nothing-to-cut'
   | 'teen-cut-missed'
-  | 'teen-kernel';
+  | 'teen-kernel'
+  | 'teen-no-part'
+  | 'teen-picks'
+  | 'teen-lost'
+  | 'teen-wont-fit'
+  | 'teen-no-source'
+  | 'teen-count'
+  | 'teen-text'
+  | 'teen-loose'
+  | 'teen-backwards';
 
 /** Generic wording; teen messages usually name the feature and are made where the problem is found. */
 export const TEEN_MESSAGES: Record<TeenProblem, string> = {
@@ -29,6 +38,15 @@ export const TEEN_MESSAGES: Record<TeenProblem, string> = {
   'teen-nothing-to-cut': 'There is nothing to cut yet.',
   'teen-cut-missed': "This cut doesn't touch the part.",
   'teen-kernel': "The CAD kernel couldn't build this feature.",
+  'teen-no-part': 'There is no part to change yet.',
+  'teen-picks': 'Nothing is picked for this feature.',
+  'teen-lost': "Something this feature uses isn't there any more.",
+  'teen-wont-fit': "This size doesn't fit here.",
+  'teen-no-source': "What this feature copies isn't there any more.",
+  'teen-count': "This feature can't make that many copies.",
+  'teen-text': "These letters can't be made.",
+  'teen-loose': "Some letters aren't joined to the part.",
+  'teen-backwards': 'The copied letters would read backwards.',
 };
 
 type Rec = Record<string, unknown>;
@@ -68,6 +86,32 @@ function sketchShapeOk(s: Rec): boolean {
 export function teenItemReadable(x: unknown): boolean {
   if (!isRecord(x) || !isStr(x.id) || !TEEN_KINDS.includes(x.kind as never)) return false;
   if (x.kind === 'sketch') return sketchShapeOk(x);
+  // Picked edges and faces: only that there is a sane list (each one is checked by the engine).
+  if (x.kind === 'fillet' || x.kind === 'chamfer' || x.kind === 'shell') {
+    const picks = x.kind === 'shell' ? x.faces : x.edges;
+    return Array.isArray(picks) && picks.length <= MAX_PICKS;
+  }
+  if (x.kind === 'hole') {
+    if (x.face !== undefined && !isRecord(x.face)) return false;
+    if (x.top !== undefined && !isRecord(x.top)) return false;
+    if (!Array.isArray(x.at) || x.at.length > MAX_COPIES) return false;
+    const spots = x.at as unknown[];
+    const ids = new Set(spots.map((s) => (isRecord(s) && isStr(s.id) ? s.id : null)));
+    return !ids.has(null) && ids.size === spots.length;
+  }
+  if (x.kind === 'text') {
+    if (typeof x.text !== 'string' || x.text.length > 200) return false;
+    if (x.on === undefined) return true;
+    if (!isRecord(x.on)) return false;
+    return PLANE_REFS.includes(x.on.base as string) || isRecord(x.on.face);
+  }
+  if (x.kind === 'pattern' || x.kind === 'circular' || x.kind === 'mirror') {
+    if (!Array.isArray(x.of) || x.of.length > MAX_TEEN_ITEMS || !x.of.every(isStr)) return false;
+    if (x.kind === 'pattern') return isRecord(x.a) && (x.b === undefined || isRecord(x.b));
+    if (x.kind === 'circular') return isRecord(x.axis) && isV3(x.axis.o) && isV3(x.axis.x);
+    if (!isRecord(x.plane)) return false;
+    return PLANE_REFS.includes(x.plane.base as string) || isRecord(x.plane.face);
+  }
   if (!isStr(x.sketch)) return false;
   if (x.kind === 'revolve') return isStr(x.axis);
   return true;
@@ -106,6 +150,14 @@ const BASE_NAME: Record<string, string> = {
   extrude: 'Extrude',
   cut: 'Cut',
   revolve: 'Revolve',
+  fillet: 'Fillet',
+  chamfer: 'Chamfer',
+  shell: 'Shell',
+  hole: 'Hole',
+  text: 'Text',
+  pattern: 'Pattern',
+  circular: 'Circular pattern',
+  mirror: 'Mirror',
 };
 const PLANE_REFS = ['top', 'front', 'right'];
 const FACE_REFS = ['top', 'bottom', 'front', 'back', 'left', 'right', 'slanted'];
@@ -140,10 +192,11 @@ export function repairTeen(tree: Rec): void {
     const kind = String(x.kind);
     counts[kind] = (counts[kind] ?? 0) + 1;
     x.name = cleanName(x.name, `${BASE_NAME[kind] ?? 'Item'} ${counts[kind]}`);
-    for (const k of ['both', 'flip', 'suppressed', 'through']) {
+    for (const k of ['both', 'flip', 'suppressed', 'through', 'whole', 'cut']) {
       if (k in x && typeof x[k] !== 'boolean') delete x[k];
     }
-    if (x.kind === 'cut' && typeof x.through !== 'boolean') x.through = false;
+    if ((x.kind === 'cut' || x.kind === 'hole') && typeof x.through !== 'boolean')
+      x.through = false;
     if (x.kind !== 'sketch') continue;
     const on = x.on as Rec | undefined;
     const okOn =

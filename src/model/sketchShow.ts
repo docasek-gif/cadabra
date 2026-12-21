@@ -3,7 +3,7 @@
 // "Finish sketch", like in real CAD, until a feature uses it: then the part shows it instead.
 import type { FeatureTree } from './featureTree';
 import { entityPolyline, pointMap, toWorld } from './sketchGeom';
-import { isFeature, rollbackOf, teenItems } from './teenTree';
+import { rollbackOf, teenItems, usesSketch } from './teenTree';
 import type { SketchItem, V3 } from './teenTypes';
 
 /** The box (world mm) around these sketches' lines, or null when there is nothing. */
@@ -35,7 +35,7 @@ export function shownSketches(
   const built = teenItems(tree).slice(0, rollbackOf(tree));
   const used = new Set<string>();
   for (const it of built) {
-    if (isFeature(it) && !it.suppressed && !failed.has(it.id)) used.add(it.sketch);
+    if (usesSketch(it) && !it.suppressed && !failed.has(it.id)) used.add(it.sketch);
   }
   return built.filter(
     (x): x is SketchItem => x.kind === 'sketch' && x.entities.length > 0 && !used.has(x.id),

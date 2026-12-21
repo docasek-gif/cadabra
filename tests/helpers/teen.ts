@@ -11,6 +11,7 @@ import {
   type RevolveItem,
   type SketchItem,
   type SketchPlane,
+  type TeenItem,
 } from '../../src/model/teenTypes';
 
 export function ok(r: EditResult): SketchItem {
@@ -84,9 +85,7 @@ export const revolve = (id: string, sketch: string, axis: string, angle = 360): 
 });
 
 /** A tree from a list of teen items, in order. */
-export function teenTree(
-  ...items: (SketchItem | ExtrudeItem | CutItem | RevolveItem)[]
-): FeatureTree {
+export function teenTree(...items: TeenItem[]): FeatureTree {
   let t = emptyTree();
   for (const x of items) t = insertItem(t, x);
   return t;

@@ -7,7 +7,7 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 **Done:** Milestones 1–8 (tags `m2-done` … `m8-done`), Polish 1 (`polish1a-done` … `polish1-done`), the Linux CI fix, and Fix pass 1 (`fix1-done`; see "Fix pass 1" below). All merged into `main` locally. Nothing from these has been pushed.
 
-**STOPPED before Milestone 9 so the owner can restart Claude Code on the new version.** Start M9 when the owner says to go. The plan below replaces all earlier stop rules.
+**Milestone 9 is done** (`m9-done`, merged into `main` locally, not pushed; see "Milestone 9" below). The owner said to start on 2026-12-21. **Next: M10, M11, M12**, straight through. The plan below replaces all earlier stop rules.
 
 ### Owner's plan for the rest of the build (Monday 2026-12-21)
 
@@ -256,6 +256,10 @@ M6 review: the first hand-in passed every test but its screenshot showed letters
 - Fix 1: finished sketches stay visible: drawn thin and blue with their name, in Features/part view, until a built, switched-on, working feature uses them (then the part shows the shape, and the sketch hides, as in real CAD). So: a sketch used by an extrude hides; a switched-off or failed feature's sketch shows; rolled back (bar above the feature) shows; an empty sketch hides; nothing is shown in the Check tab (the part is turned there). Works for Top/Front/Right planes and faces. Nothing is stored.
 - Fix 1: tapping a finished sketch's line (within 10 px, 20 px for touch) picks it (the item panel opens, no undo step, nothing changes in the part) and offers "Or make it into: Extrude / Cut / Revolve" under Edit sketch; a double-click opens it for editing. Sketch taps are only listened for in the part/item/next-step views, so in "pick a face" mode tapping a face (even right on a finished sketch's line) still starts a new sketch on that face. Fit (button, `f`, 3D view, finishing a sketch) keeps unused sketches in view.
 
+- M9: built in three sequential `opus` stages; M12 was not run alongside, to keep the browser runs from competing for the PC.
+- M9: picks are stored as geometry plus what made the surfaces, never kernel ids; if unsure the feature fails rather than guesses (details and other M9 choices under "Milestone 9").
+- M9: the Text tool sits in its own "Lettering" toolbar group, because an existing test expects 13 buttons in "Tools" and tests are not changed.
+- M9: starting sizes 0.125 in or 3 mm (shell walls 2 mm in mm mode); the toolbar wraps to a second row on narrow windows; Fit and Shortcuts moved to the tabs row.
 - M3: crash journal in localStorage on top of IndexedDB, because IndexedDB saves finish after the tap and an iPad can kill the app in between.
 - M3: undo history limited to 100 steps, to keep each autosave small and fast.
 - M3: project files use the `.cadabra` extension and the file picker accepts any file, because iPadOS disables files with extensions it doesn't know when a filter is set.
@@ -418,6 +422,23 @@ Owner's bugs (teen sketch), branch `fix-1`: (a) a finished sketch was invisible 
 - Gate on `fix-1`: lint, typecheck, prettier check clean; `npm test` 692/692 (47 files; `sameOutput` and `oldFiles` unchanged and passing); `npm run build` OK; `npm run test:e2e` twice, 192/192 both times (Chromium + WebKit); `fix1.spec` 5× in both browsers 50/50.
 - Known limits: the corner that bends is the one that moves the shape least; on an odd shape it could, rarely, make the outline cross itself (the existing sketch check then reports it). "Can this line bend?" only looks at that line's own shape. If no corner can bend, the old Polish 1a fallback (equal sides follow) may still change sides that had the same length. Double-click to edit works with a mouse; on a tablet, tap the sketch and use "Edit sketch".
 - Coordinator's gate on `372ede2`: lint, typecheck, prettier, 692 unit, build, 5/5 e2e runs (192/192); no test lines removed; screenshots compared. Merged into `main`, tagged `fix1-done`, NOT pushed.
+
+## Milestone 9: more teen features
+
+Branch `milestone-9-features`, three stages one after another (all `opus`): 9a fillet/chamfer/shell, 9b hole/pattern/circular/mirror, 9c 3D text and fix-it hints. Coordinator's gate on `498f040`: lint, typecheck, prettier, 840 unit (57 files), build, full browser suite twice (246/246 both; one WebKit frame-stall line, recovered); existing tests: only a wider parameter type in `tests/helpers/teen.ts`; `sameOutput`/`oldFiles` unchanged and passing; screenshots zoomed in.
+
+- **Code:** new teen item kinds in `teenTypes.ts`/`teenBasics.ts`/`teenValidate.ts`; `model/teenEdits.ts`, `partSources.ts` (which step made which surface), `copies.ts`, `placing.ts`, `fixIts.ts`; `engine/teenCopies.ts`; `teen/CopyFields.tsx`, `PlaceOverlay.tsx`, `fields.tsx`, `FixIts.tsx`. `print/mesh.ts` now drops folded-over triangle pairs (fixes a few non-manifold edges on tight fillets).
+- **Picked edges and faces:** never kernel ids. A pick stores position, the directions beside it and what made those surfaces; it follows upstream edits, and if unsure the feature fails ("isn't there any more… Pick it again") and the last good model stays. A full rim is one edge. Kernel results are checked (volume, validity, closed mesh, wall thickness) because OpenCascade can return wrong solids silently.
+- **Hole:** several same-size holes on one face per step; typed distances from the origin dropped on the face; through all or a depth; screw head none/counterbore/90° countersink.
+- **Patterns/mirror:** line, grid, circle; at most 100 copies (60 letters); copying a fillet/chamfer/shell one by one is not possible ("Whole part" mirror covers them); a copy that takes nothing away is refused.
+- **Text:** raised or cut in, on a flat face or base plane, quarter turns, same 14-letter rules as kid letters, reads correctly on every face; mirrored copies are flipped back; mirroring the whole part with text is refused with fixes offered; loose raised letters and fall-out letter insides are refused.
+- **Fix-it hints:** every failing feature shows the reason plus buttons; a button that changes the part is first tried in the engine; there is always a way out (switch off / go back before it). One fix = one undo step.
+- **Older app versions** opening a file with the new kinds: fall back to the newest undo step without them, or (no history) say the file is damaged; the file is not touched. Versions stay 1.
+- **Real bug found by the gate and fixed:** a tap made before the engine was ready could overwrite a size typed afterwards.
+- **Sizes vs `fix1-done`:** first download 7.326 → 7.361 MiB gzip (+0.5%); Home JS 67.07 → 68.59 kB (+2.3%); `TeenWorkspace` 81.5 → 146.1 kB (48.8 gz); engine worker 444 → 482 kB; kid `Workspace` unchanged. Engine start, pencil cup cold build and kernel memory (100 MB): no change.
+- **Screenshots:** `m9-*`, `m9b-*`, `m9c-*`.
+- **Known limits:** long words take 1–2 s per rebuild; text only in quarter turns; kid letters come out backwards in a mirrored whole part; a fix is checked only up to the failing step; shell after fillet on a rounded opening usually fails (message says to shell first); rims of kid-mode holes can't be picked; not tested on a real iPad, Bambu Studio or printer.
+- **Owner should try:** fillet/chamfer/shell then change the first sketch; a screw in a real hole with a screw head; a grid and a ring of holes, then mirror; print a raised and a cut name; break things on purpose and see whether the hints make sense; pick edges with a finger on the iPad; open an STL/3MF with text and fillets in Bambu Studio.
 
 ## Blocked
 

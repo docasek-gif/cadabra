@@ -1,30 +1,73 @@
 // The right panel for a feature: a new one (Cancel / OK) or one picked in the tree (its
 // numbers change the part right away while the panel is open; OK keeps them).
-import { useEffect, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { FeatureTree } from '../model/featureTree';
-import { sketchesBefore, teenItems } from '../model/teenTree';
+import { pickCount } from '../model/partPicks';
+import { isEditFeature, sketchesBefore, teenItems, usesSketch } from '../model/teenTree';
 import {
   AXIS_X,
   AXIS_Y,
   type CutItem,
+  type EditFeature,
   type ExtrudeItem,
   type RevolveItem,
   type SketchItem,
   type TeenFeature,
 } from '../model/teenTypes';
-import { formatPlain, parseLength } from '../model/units';
 import type { Unit } from '../state/settings';
+import {
+  CircularFields,
+  HoleFields,
+  MirrorFields,
+  PatternFields,
+  type PlaceInfo,
+} from './CopyFields';
+import { AngleField, Choice, LengthField } from './fields';
 import { entityName } from './sizes';
+import { TextFields } from './TextFields';
 
 export const KIND_TITLE: Record<TeenFeature['kind'], string> = {
   extrude: 'Extrude',
   cut: 'Cut',
   revolve: 'Revolve',
+  fillet: 'Fillet',
+  chamfer: 'Chamfer',
+  shell: 'Shell',
+  hole: 'Hole',
+  text: 'Text',
+  pattern: 'Pattern',
+  circular: 'Circular pattern',
+  mirror: 'Mirror',
 };
 export const KIND_HINT: Record<TeenFeature['kind'], string> = {
   extrude: 'pull a sketch into 3D',
   cut: 'take material away',
   revolve: 'spin a sketch around a line',
+  fillet: 'round the edge',
+  chamfer: 'cut the edge at a slant',
+  shell: 'hollow it out',
+  hole: 'for a screw or a peg',
+  text: 'raised or cut in',
+  pattern: 'repeat in a line or a grid',
+  circular: 'repeat around a circle',
+  mirror: 'a flipped copy',
+};
+
+/** What is picked for a fillet, chamfer or shell, and how that is going. */
+export interface PicksInfo {
+  status: 'loading' | 'ready' | 'failed';
+  /** Picks that aren't in the part any more. */
+  lost: number;
+  note: string | null;
+  onClear: () => void;
+  onDropLost: () => void;
+}
+
+const EDIT_SIZE: Record<EditFeature['kind'], [label: string, hint: string]> = {
+  fillet: ['Radius', 'how round it gets'],
+  chamfer: ['Size', 'how much is cut off'],
+  shell: ['Walls', 'how thick they stay'],
 };
 
 interface Props {
@@ -34,6 +77,14 @@ interface Props {
   unit: Unit;
   /** The engine's message for this feature, if it failed. */
   error: string | null;
+  /** Fix-it hints, shown under the error. */
+  fixes?: ComponentChildren;
+  /** Only for a fillet, chamfer or shell. */
+  picks?: PicksInfo | null;
+  /** Only for a hole, text, a pattern or a mirror. */
+  place: PlaceInfo;
+  /** Nothing is picked yet that it can't do without. */
+  empty: boolean;
   onChange: (f: TeenFeature) => void;
   onOk: () => void;
   onCancel: () => void;
@@ -42,98 +93,16 @@ interface Props {
   onSuppress?: (off: boolean) => void;
 }
 
-function LengthField({
-  label,
-  hint,
-  mm,
-  unit,
-  testId,
-  onMm,
-}: {
-  label: string;
-  hint: string;
-  mm: number;
-  unit: Unit;
-  testId: string;
-  onMm: (mm: number) => void;
-}) {
-  const shown = formatPlain(mm, unit);
-  const [text, setText] = useState(shown);
-  const [bad, setBad] = useState(false);
-  // Follow outside changes (units, undo) without overwriting what is being typed.
-  const lastShown = useRef(shown);
-  useEffect(() => {
-    if (shown === lastShown.current) return;
-    lastShown.current = shown;
-    setText((t) => {
-      const v = parseLength(t, unit);
-      return v !== null && Math.abs(v - mm) < 1e-6 ? t : shown;
-    });
-  }, [shown]);
-  return (
-    <label class="field">
-      <span>
-        <strong>{label}</strong> <span class="muted">({hint})</span>
-      </span>
-      <span class="size-input">
-        <input
-          value={text}
-          inputMode="decimal"
-          aria-label={label}
-          aria-invalid={bad}
-          data-testid={testId}
-          onInput={(e) => {
-            const t = e.currentTarget.value;
-            setText(t);
-            const v = parseLength(t, unit);
-            setBad(v === null || !(v > 0));
-            if (v !== null && v > 0) onMm(v);
-          }}
-        />
-        <span class="unit">{unit}</span>
-      </span>
-      {bad && <span class="size-bad">Type a number, like 0.5 or 12 mm.</span>}
-    </label>
-  );
-}
-
-function Choice<T extends string>({
-  label,
-  value,
-  options,
-  onPick,
-}: {
-  label: string;
-  value: T;
-  options: [T, string][];
-  onPick: (v: T) => void;
-}) {
-  return (
-    <div class="field">
-      <strong>{label}</strong>
-      <div class="choice" role="group" aria-label={label}>
-        {options.map(([v, text]) => (
-          <button
-            type="button"
-            key={v}
-            aria-pressed={value === v}
-            onClick={() => onPick(v)}
-            data-testid={`choice-${v}`}
-          >
-            {text}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function FeaturePanel({
   tree,
   draft,
   isNew,
   unit,
   error,
+  fixes,
+  picks,
+  place,
+  empty,
   onChange,
   onOk,
   onCancel,
@@ -144,10 +113,21 @@ export function FeaturePanel({
   const items = teenItems(tree);
   const at = items.findIndex((x) => x.id === draft.id);
   const sketches = sketchesBefore(tree, at < 0 ? items.length : at);
-  const sketch: SketchItem | undefined = sketches.find((s) => s.id === draft.sketch);
-  const [angleText, setAngleText] = useState(
-    draft.kind === 'revolve' ? String(draft.angle) : '360',
-  );
+  const edits = isEditFeature(draft);
+  const sketch: SketchItem | undefined = usesSketch(draft)
+    ? sketches.find((s) => s.id === draft.sketch)
+    : undefined;
+  const picked = edits ? pickCount(draft) : 0;
+
+  // A lost pick has its own note, with the way to fix it.
+  const shownError = empty || (edits && (picks?.lost ?? 0) > 0) ? null : error;
+  // The room for the error is kept after it is gone: in a scrolled panel the buttons would
+  // otherwise jump away just as they are tapped.
+  const errorBox = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    setRoom((r) => Math.max(r, errorBox.current?.offsetHeight ?? 0));
+  });
 
   const extrude = (d: ExtrudeItem) => (
     <>
@@ -228,26 +208,93 @@ export function FeaturePanel({
               ))}
           </select>
         </label>
-        <label class="field">
-          <span>
-            <strong>Angle</strong> <span class="muted">(360° is a full turn)</span>
+        <AngleField
+          label="Angle"
+          hint="360° is a full turn"
+          value={d.angle}
+          testId="angle"
+          onDegrees={(angle) => onChange({ ...d, angle })}
+        />
+      </>
+    );
+  };
+
+  const edit = (d: EditFeature) => {
+    const thing = d.kind === 'shell' ? 'face' : 'edge';
+    const lost = picks?.lost ?? 0;
+    const there = picked - lost;
+    const [label, hint] = EDIT_SIZE[d.kind];
+    const mm = d.kind === 'fillet' ? d.r : d.kind === 'chamfer' ? d.d : d.t;
+    return (
+      <>
+        <div class="field">
+          <strong>{d.kind === 'shell' ? 'Open faces' : 'Edges'}</strong>
+          <div class="picks-row">
+            <span class={there === 0 ? 'picks-none' : ''} data-testid="picks-count" role="status">
+              {there === 0
+                ? `Tap ${d.kind === 'shell' ? 'the faces to open' : 'the edges'} on the part`
+                : `${there} ${thing}${there === 1 ? '' : 's'} picked`}
+            </span>
+            {picked > 0 && (
+              <button
+                type="button"
+                class="panel-btn"
+                onClick={picks?.onClear}
+                data-testid="picks-clear"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          <span class="muted">
+            {d.kind === 'shell'
+              ? 'Tap a face again to close it.'
+              : 'Tap an edge again to leave it out. Tap a face for all its edges.'}
           </span>
-          <span class="size-input">
-            <input
-              value={angleText}
-              inputMode="decimal"
-              aria-label="Angle"
-              data-testid="angle"
-              onInput={(e) => {
-                const t = e.currentTarget.value;
-                setAngleText(t);
-                const v = Number(t.replace(',', '.').replace('°', '').trim());
-                if (t.trim() !== '' && Number.isFinite(v)) onChange({ ...d, angle: v });
-              }}
-            />
-            <span class="unit">°</span>
-          </span>
-        </label>
+        </div>
+        {picks?.status === 'failed' && (
+          <p class="panel-note" role="alert" data-testid="picks-failed">
+            Nothing can be picked, because the part before this step can't be built. Fix the earlier
+            step first.
+          </p>
+        )}
+        {picks?.note && (
+          <p class="panel-note" role="alert" data-testid="picks-note">
+            {picks.note}
+          </p>
+        )}
+        {lost > 0 && (
+          <div class="panel-note" data-testid="picks-lost">
+            <p>
+              {lost === 1 ? `1 picked ${thing} isn't` : `${lost} picked ${thing}s aren't`} there any
+              more. Tap the ones you want now, and drop the old {lost === 1 ? 'one' : 'ones'}.
+            </p>
+            <button
+              type="button"
+              class="panel-btn"
+              onClick={picks?.onDropLost}
+              data-testid="picks-drop"
+            >
+              Drop {lost === 1 ? 'it' : 'them'}
+            </button>
+          </div>
+        )}
+        <LengthField
+          label={label}
+          hint={hint}
+          mm={mm}
+          unit={unit}
+          testId="edit-size"
+          onMm={(v) =>
+            onChange(
+              d.kind === 'fillet'
+                ? { ...d, r: v }
+                : d.kind === 'chamfer'
+                  ? { ...d, d: v }
+                  : { ...d, t: v },
+            )
+          }
+        />
       </>
     );
   };
@@ -275,31 +322,40 @@ export function FeaturePanel({
       <p class="muted kind-hint">
         {KIND_TITLE[draft.kind]} ({KIND_HINT[draft.kind]})
       </p>
-      <label class="field">
-        <strong>Sketch</strong>
-        <select
-          value={draft.sketch}
-          data-testid="feature-sketch"
-          onChange={(e) => onChange({ ...draft, sketch: e.currentTarget.value })}
-        >
-          {!sketch && <option value={draft.sketch}>(missing sketch)</option>}
-          {sketches.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </select>
-      </label>
+      {usesSketch(draft) && (
+        <label class="field">
+          <strong>Sketch</strong>
+          <select
+            value={draft.sketch}
+            data-testid="feature-sketch"
+            onChange={(e) => onChange({ ...draft, sketch: e.currentTarget.value })}
+          >
+            {!sketch && <option value={draft.sketch}>(missing sketch)</option>}
+            {sketches.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {isEditFeature(draft) && edit(draft)}
+      {draft.kind === 'hole' && (
+        <HoleFields d={draft} unit={unit} place={place} onChange={onChange} />
+      )}
+      {draft.kind === 'text' && (
+        <TextFields d={draft} unit={unit} place={place} onChange={onChange} />
+      )}
+      {draft.kind === 'pattern' && (
+        <PatternFields d={draft} unit={unit} place={place} onChange={onChange} />
+      )}
+      {draft.kind === 'circular' && (
+        <CircularFields d={draft} unit={unit} place={place} onChange={onChange} />
+      )}
+      {draft.kind === 'mirror' && <MirrorFields d={draft} place={place} onChange={onChange} />}
       {draft.kind === 'extrude' && extrude(draft)}
       {draft.kind === 'cut' && cut(draft)}
       {draft.kind === 'revolve' && revolve(draft)}
-
-      {error && (
-        <div class="fail-box" role="alert" data-testid="feature-error">
-          <strong>This step can't be built</strong>
-          <p>{error}</p>
-        </div>
-      )}
 
       {!isNew && (
         <section class="item-tools">
@@ -329,13 +385,31 @@ export function FeaturePanel({
         </section>
       )}
 
-      <div class="panel-foot two">
-        <button type="button" class="panel-btn" onClick={onCancel} data-testid="feature-cancel">
-          Cancel
-        </button>
-        <button type="button" class="panel-btn primary" onClick={onOk} data-testid="feature-ok">
-          OK
-        </button>
+      {/* Always in sight, however long the panel above it is. */}
+      <div class="panel-dock">
+        <div class="error-room" style={{ minHeight: `${room}px` }}>
+          {shownError && (
+            <div class="fail-box" role="alert" data-testid="feature-error" ref={errorBox}>
+              <strong>This step can't be built</strong>
+              <p>{shownError}</p>
+              {fixes}
+            </div>
+          )}
+        </div>
+        <div class="panel-foot two">
+          <button type="button" class="panel-btn" onClick={onCancel} data-testid="feature-cancel">
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="panel-btn primary"
+            onClick={onOk}
+            disabled={empty}
+            data-testid="feature-ok"
+          >
+            OK
+          </button>
+        </div>
       </div>
     </aside>
   );

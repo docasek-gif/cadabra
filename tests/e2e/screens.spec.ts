@@ -1058,3 +1058,228 @@ test("Fix 1 teen: a line that can't be sized says why", async ({ page }) => {
   await page.waitForTimeout(800);
   await page.screenshot(shot('fix1-fixed-reason'));
 });
+
+// --- Milestone 9a: fillet, chamfer and shell ------------------------------------------------
+
+/** A 3.5 × 2 × 2 in block, ready to be rounded and hollowed out. */
+const m9Block = () =>
+  teenTree(
+    rectSketch('s1', 3.5 * F1_IN, 2 * F1_IN),
+    extrude('x1', 's1', 2 * F1_IN, { name: 'Extrude 1' }),
+  );
+
+async function m9Tap(page: F1Page, x: number, y: number, z: number) {
+  const p = await f1Point(page, x * F1_IN, y * F1_IN, z * F1_IN);
+  await page.mouse.click(p.x, p.y);
+}
+async function m9Still(page: F1Page) {
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(1200);
+}
+
+test('M9 teen: picking edges for a fillet, with the result', async ({ page }) => {
+  await f1Open(page, 'Desk organizer', m9Block());
+  await page.getByTestId('tool-fillet').click();
+  await expect(page.getByTestId('pick-overlay')).toBeVisible();
+  await m9Still(page);
+  await page.screenshot(shot('m9-fillet-start'));
+  await page.getByTestId('edit-size').fill('0.375');
+  await m9Tap(page, 3.5, 0, 1);
+  await m9Tap(page, 1.75, 0, 2);
+  await m9Tap(page, 3.5, 1, 2);
+  await expect(page.getByTestId('picks-count')).toHaveText('3 edges picked');
+  await m9Still(page);
+  await page.screenshot(shot('m9-fillet'));
+  await page.getByTestId('feature-ok').click();
+  await m9Still(page);
+  await page.screenshot(shot('m9-fillet-done'));
+});
+
+test('M9 teen: a chamfer around the top', async ({ page }) => {
+  await f1Open(page, 'Desk organizer', m9Block());
+  await page.getByTestId('tool-chamfer').click();
+  await expect(page.getByTestId('pick-overlay')).toBeVisible();
+  await m9Tap(page, 1.75, 1, 2);
+  await expect(page.getByTestId('picks-count')).toHaveText('4 edges picked');
+  await m9Still(page);
+  await page.screenshot(shot('m9-chamfer'));
+});
+
+test('M9 teen: a shell, then walls that are too thick', async ({ page }) => {
+  await f1Open(page, 'Desk organizer', m9Block());
+  await page.getByTestId('tool-shell').click();
+  await expect(page.getByTestId('pick-overlay')).toBeVisible();
+  await m9Tap(page, 1.75, 1, 2);
+  await expect(page.getByTestId('picks-count')).toHaveText('1 face picked');
+  await m9Still(page);
+  await page.screenshot(shot('m9-shell'));
+  await page.getByTestId('edit-size').fill('1.5');
+  await expect(page.getByTestId('feature-error')).toBeVisible();
+  await m9Still(page);
+  await page.screenshot(shot('m9-shell-too-thick'));
+});
+
+test('M9 teen: a picked edge that is gone after an earlier change', async ({ page }) => {
+  await f1Open(page, 'Desk organizer', m9Block());
+  await page.getByTestId('tool-fillet').click();
+  await m9Tap(page, 3.5, 1, 2);
+  await expect(page.getByTestId('picks-count')).toHaveText('1 edge picked');
+  await page.getByTestId('feature-ok').click();
+  await page.getByTestId('rollback-bar').focus();
+  await page.keyboard.press('ArrowUp');
+  await page.getByTestId('tool-chamfer').click();
+  await page.getByTestId('edit-size').fill('0.5');
+  await m9Tap(page, 3.5, 1, 2);
+  await expect(page.getByTestId('picks-count')).toHaveText('1 edge picked');
+  await page.getByTestId('feature-ok').click();
+  await page.getByTestId('rollback-bar').focus();
+  await page.keyboard.press('End');
+  await expect(page.getByTestId('fail-banner')).toBeVisible();
+  await m9Still(page);
+  await page.screenshot(shot('m9-edge-gone'));
+  await page.getByTestId('fail-edit').click();
+  await expect(page.getByTestId('picks-lost')).toBeVisible();
+  await m9Still(page);
+  await page.screenshot(shot('m9-edge-gone-fix'));
+});
+
+// --- Milestone 9b: hole, pattern, circular pattern and mirror -------------------------------
+
+/** A 3.5 × 2 in plate, half an inch thick. */
+const m9bPlate = () =>
+  teenTree(
+    rectSketch('s1', 3.5 * F1_IN, 2 * F1_IN),
+    extrude('x1', 's1', 0.5 * F1_IN, { name: 'Extrude 1' }),
+  );
+/** The plate with a hole for a screw near its front left corner. */
+async function m9bHole(page: F1Page) {
+  await page.getByTestId('tool-hole').click();
+  await expect(page.getByTestId('place-overlay')).toBeAttached();
+  await m9Tap(page, 0.5, 0.5, 0.5);
+  await expect(page.getByTestId('hole-x')).toHaveValue('0.5');
+}
+
+test('M9b teen: holes for screws', async ({ page }) => {
+  await f1Open(page, 'Wall plate', m9bPlate());
+  await page.getByTestId('tool-hole').click();
+  await expect(page.getByTestId('place-overlay')).toBeAttached();
+  await m9Still(page);
+  await page.screenshot(shot('m9b-hole-start'));
+  await m9Tap(page, 0.5, 0.5, 0.5);
+  await m9Tap(page, 2.5, 1.25, 0.5);
+  await page.getByRole('button', { name: 'Countersink' }).click();
+  await expect(page.getByTestId('spot-2')).toHaveAttribute('aria-pressed', 'true');
+  await m9Still(page);
+  await page.screenshot(shot('m9b-hole'));
+});
+
+test('M9b teen: a grid of holes, then a copy that misses', async ({ page }) => {
+  await f1Open(page, 'Wall plate', m9bPlate());
+  await m9bHole(page);
+  await page.getByTestId('feature-ok').click();
+  await page.getByTestId('tool-pattern').click();
+  await page.getByTestId('row1-n').fill('4');
+  await page.getByTestId('row1-gap').fill('0.75');
+  await page.getByTestId('grid').click();
+  await page.getByTestId('row2-gap').fill('1');
+  await m9Still(page);
+  await page.screenshot(shot('m9b-pattern'));
+  await page.getByTestId('row1-n').fill('6');
+  await expect(page.getByTestId('feature-error')).toBeVisible();
+  await m9Still(page);
+  await page.screenshot(shot('m9b-pattern-misses'));
+});
+
+test('M9b teen: a circular pattern', async ({ page }) => {
+  await f1Open(
+    page,
+    'Wheel',
+    teenTree(
+      circleSketch('s1', 1.25 * F1_IN, 1.25 * F1_IN, 1.25 * F1_IN),
+      extrude('x1', 's1', 0.5 * F1_IN, { name: 'Extrude 1' }),
+    ),
+  );
+  await page.getByTestId('tool-hole').click();
+  await expect(page.getByTestId('place-overlay')).toBeAttached();
+  await m9Tap(page, 2, 1.25, 0.5);
+  await page.getByTestId('feature-ok').click();
+  await page.getByTestId('tool-circular').click();
+  await page.getByTestId('circular-n').fill('6');
+  await m9Still(page);
+  await page.screenshot(shot('m9b-circular'));
+});
+
+test('M9b teen: a mirror across a face', async ({ page }) => {
+  await f1Open(page, 'Wall plate', m9bPlate());
+  await m9bHole(page);
+  await page.getByTestId('feature-ok').click();
+  await page.getByTestId('tool-mirror').click();
+  await m9Still(page);
+  await page.screenshot(shot('m9b-mirror-plane'));
+  await page.getByRole('button', { name: 'A flat face' }).click();
+  await m9Tap(page, 3.5, 1, 0.25);
+  await expect(page.getByTestId('mirror-face')).toContainText('Tap another face');
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  await m9Still(page);
+  await page.screenshot(shot('m9b-mirror-face'));
+});
+
+// --- Milestone 9c: 3D text and fix-it hints -------------------------------------------------
+
+/** Letters take the kernel a second or two: wait until what is typed is what is shown. */
+async function m9cBuilt(page: F1Page) {
+  await m9Still(page);
+  await expect
+    .poll(() => page.evaluate(() => window.__cadabraTeen?.snapshot().status), { timeout: 30_000 })
+    .toBe('ready');
+  await page.waitForTimeout(400);
+}
+
+test('M9c teen: text on a face, raised', async ({ page }) => {
+  await f1Open(page, 'Name plate', m9bPlate());
+  await page.getByTestId('tool-text').click();
+  await expect(page.getByTestId('place-overlay')).toBeAttached();
+  await m9Still(page);
+  await page.screenshot(shot('m9c-text-start'));
+  await m9Tap(page, 1.75, 1, 0.5);
+  await page.getByTestId('text-word').fill('Cadabra');
+  await page.getByTestId('text-size').fill('0.5');
+  await expect(page.getByTestId('text-x')).toHaveValue('1.75');
+  await m9cBuilt(page);
+  await page.screenshot(shot('m9c-text-raised'));
+  await page.getByTestId('feature-ok').click();
+  await page.getByRole('button', { name: 'Top', exact: true }).click();
+  await m9Still(page);
+  await page.screenshot(shot('m9c-text-top-view'));
+});
+
+test('M9c teen: text cut into the front, and turned', async ({ page }) => {
+  await f1Open(page, 'Desk organizer', m9Block());
+  await page.getByTestId('tool-text').click();
+  await expect(page.getByTestId('place-overlay')).toBeAttached();
+  await m9Tap(page, 1.75, 0, 1.25);
+  await page.getByTestId('text-word').fill('Pens & 08');
+  await page.getByTestId('choice-cut').click();
+  await page.getByTestId('text-size').fill('0.5');
+  await m9cBuilt(page);
+  await page.screenshot(shot('m9c-text-cut'));
+});
+
+test('M9c teen: fix-it hints', async ({ page }) => {
+  await f1Open(page, 'Wall plate', m9bPlate());
+  await page.getByTestId('tool-fillet').click();
+  await m9Tap(page, 3.5, 1, 0.5);
+  await page.getByTestId('edit-size').fill('2');
+  await expect(page.getByTestId('fix-smaller')).toBeVisible();
+  await m9cBuilt(page);
+  await page.screenshot(shot('m9c-fix-panel'));
+  await page.getByTestId('fix-smaller').click();
+  await page.getByTestId('feature-ok').click();
+  await m9bHole(page);
+  await page.getByTestId('hole-x').fill('6');
+  await expect(page.getByTestId('feature-error')).toBeVisible();
+  await page.getByTestId('feature-ok').click();
+  await expect(page.getByTestId('fix-off')).toBeVisible();
+  await m9cBuilt(page);
+  await page.screenshot(shot('m9c-fix-banner'));
+});

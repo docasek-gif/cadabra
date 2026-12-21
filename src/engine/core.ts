@@ -14,14 +14,11 @@ import {
   makeCylinder,
   makeSphere,
   measureVolume,
-  textBlueprints,
   type Shape3D,
 } from 'replicad';
 import type { Feature, FeatureTree } from '../model/featureTree';
 import { counterClockwise } from '../model/outline';
-import { FONT_CAP_HEIGHT, FONT_UNITS_PER_EM } from '../model/fontMetrics';
-import { fontSizeFor } from '../model/text';
-import { advanceWidth, FONT_FAMILY, fontInstalled } from './font';
+import { wordOutlines } from './letters';
 import { MESSAGES, type FeatureError } from '../model/validate';
 import { validateTreeFull } from '../model/validateContent';
 import { validateTeenFull } from '../model/teenValidate';
@@ -29,6 +26,9 @@ import { teenItems } from '../model/teenTree';
 import { featureHeight, shapeFrame, type Frame } from '../model/geometry';
 import { mulVec, rotMatrix, rotOf, type Rot } from '../model/rotation';
 import { applyTeen } from './teenCore';
+import { MESH_OPTIONS, readTopo } from './topo';
+import type { PartTopo } from '../model/partRefs';
+import type { Tried } from '../model/fixIts';
 
 export interface MeshData {
   vertices: Float32Array; // x, y, z for each point (mm)
@@ -58,9 +58,8 @@ export type BuildResult =
    * only when there is no earlier good model on screen (for example right after opening). */
   | { ok: false; errors: FeatureError[]; fallback?: BuiltModel };
 
-// Fine enough to look smooth and be well under a 3D printer's precision,
-// coarse enough to stay quick on a tablet.
-const MESH_OPTIONS = { tolerance: 0.05, angularTolerance: 0.2 };
+// The screen's mesh (MESH_OPTIONS in topo.ts) is fine enough to look smooth and be well under
+// a 3D printer's precision, coarse enough to stay quick on a tablet.
 
 /** Turn whatever the kernel threw into readable text for the error log. */
 export function describeKernelError(e: unknown): string {
@@ -112,19 +111,9 @@ function makeCone(f: Extract<Feature, { kind: 'cone' }>): Shape3D {
 
 /** The letters, standing up from z = 0, centered on x = 0 and (capital height) on y = 0. */
 function makeLetters(f: Extract<Feature, { kind: 'text' }>): Shape3D {
-  if (!fontInstalled()) throw new Error('the letters font is not loaded');
-  const fontSize = fontSizeFor(f.size);
-  const width = advanceWidth(f.text, fontSize);
-  const capMm = (FONT_CAP_HEIGHT / FONT_UNITS_PER_EM) * fontSize;
-  const blueprints = textBlueprints(f.text, {
-    fontSize,
-    fontFamily: FONT_FAMILY,
-    startX: width / 2,
-    startY: -capMm / 2,
-  });
   // replicad frees the pieces it makes for the letters by itself once the browser's
   // garbage collector runs (it needs a moment between builds; the worker has one).
-  return blueprints.sketchOnPlane('XY').extrude(f.thickness) as Shape3D;
+  return wordOutlines(f.text, f.size).sketchOnPlane('XY').extrude(f.thickness) as Shape3D;
 }
 
 /** A drawn outline pulled up. The outline is relative to the shape's position. */
@@ -361,6 +350,13 @@ export function buildShape(tree: FeatureTree, opts: { keepPartial?: boolean } = 
       joined = j;
     }
 
+    const keyOf = (id: string) => {
+      const items = teenItems(tree);
+      return JSON.stringify([
+        tree.features.filter((f) => f.mode !== 'hole'),
+        items.slice(0, items.findIndex((x) => x.id === id) + 1),
+      ]);
+    };
     // Teen features, in order. A feature that failed its checks stops the build there.
     let features = teen.prepared;
     if (teen.errors.length > 0) {
@@ -373,12 +369,12 @@ export function buildShape(tree: FeatureTree, opts: { keepPartial?: boolean } = 
       const order = teenItems(tree).map((x) => x.id);
       const firstBad = Math.min(...[...bad].map((id) => order.indexOf(id)).filter((i) => i >= 0));
       features = features.filter((p) => order.indexOf(p.feature.id) < firstBad);
-      const partial = applyTeen(joined, features, describeKernelError);
+      const partial = applyTeen(joined, features, describeKernelError, keyOf);
       freeAll();
       if (!partial.ok) partial.partial?.delete();
       return { ok: false, errors: teen.errors, partial: partial.ok ? partial.shape : null };
     }
-    const built = applyTeen(joined, features, describeKernelError);
+    const built = applyTeen(joined, features, describeKernelError, keyOf);
     if (!built.ok) {
       freeAll();
       if (opts.keepPartial) return { ok: false, errors: [built.error], partial: built.partial };
@@ -427,4 +423,43 @@ export function buildTree(tree: FeatureTree): BuildResult {
   } finally {
     built.shape?.delete();
   }
+}
+
+/** `model`: the same part, ready to show. */
+export type TopoResult =
+  | { ok: true; part: { topo: PartTopo; model: BuiltModel } | null }
+  | { ok: false; errors: FeatureError[] };
+
+/**
+ * The faces and edges a teen can pick for a fillet, chamfer or shell: the part as the feature
+ * at the rollback bar gets it (so before kid holes, which cut last, and not turned).
+ * Null = there is no part yet. Never throws.
+ */
+export function partTopo(tree: FeatureTree): TopoResult {
+  const started = performance.now();
+  const before: FeatureTree = { ...tree, features: tree.features.filter((f) => f.mode !== 'hole') };
+  delete before.turn;
+  const built = buildShape(before);
+  if (!built.ok) return { ok: false, errors: built.errors };
+  if (!built.shape) return { ok: true, part: null };
+  try {
+    if (isEmpty(built.shape)) return { ok: true, part: null };
+    const t = readTopo(built.shape);
+    t.free();
+    const model = toModel(built.shape, started);
+    return { ok: true, part: { topo: { ...t.topo, mesh: model.mesh }, model } };
+  } catch (e) {
+    return { ok: false, errors: [unexpected(e)] };
+  } finally {
+    built.shape.delete();
+  }
+}
+
+/** Only whether it builds (fix-it hints try things out this way). Never throws. */
+export function tryBuild(tree: FeatureTree): Tried {
+  const r = buildShape(tree);
+  if (!r.ok) return { ok: false, errors: r.errors };
+  const empty = !r.shape || isEmpty(r.shape);
+  r.shape?.delete();
+  return { ok: true, empty };
 }

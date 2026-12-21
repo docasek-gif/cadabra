@@ -110,6 +110,59 @@ export const RevolveIcon = (p: P) => (
     <path d="M17 6.5L19 9l-2.8 1" />
   </Svg>
 );
+// Milestone 9.
+export const FilletIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 20.5V5h1.5A14.5 14.5 0 0 1 20 19.5v1z" fill="currentColor" fill-opacity="0.18" />
+    <path d="M14 5h6v6" stroke-width="1.3" stroke-dasharray="1.8 2.2" />
+  </Svg>
+);
+export const ChamferIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 20.5V5h4l12 12v3.5z" fill="currentColor" fill-opacity="0.18" />
+    <path d="M14 5h6v6" stroke-width="1.3" stroke-dasharray="1.8 2.2" />
+  </Svg>
+);
+export const ShellIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 5v15h16V5h-3.5v11.5h-9V5z" />
+  </Svg>
+);
+export const HoleIcon = (p: P) => (
+  <Svg {...p}>
+    <rect x="3.5" y="3.5" width="17" height="17" rx="1" />
+    <circle cx="12" cy="12" r="4.2" fill="currentColor" fill-opacity="0.18" />
+  </Svg>
+);
+export const TextIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4.5 7V4.5h15V7M12 4.5v15M9 19.5h6" stroke-width="2.4" />
+  </Svg>
+);
+export const PatternIcon = (p: P) => (
+  <Svg {...p}>
+    <rect x="3.5" y="3.5" width="6.5" height="6.5" fill="currentColor" fill-opacity="0.35" />
+    <rect x="14" y="3.5" width="6.5" height="6.5" />
+    <rect x="3.5" y="14" width="6.5" height="6.5" />
+    <rect x="14" y="14" width="6.5" height="6.5" />
+  </Svg>
+);
+export const CircularIcon = (p: P) => (
+  <Svg {...p}>
+    <circle cx="12" cy="5" r="2.6" fill="currentColor" fill-opacity="0.35" />
+    <circle cx="19" cy="12" r="2.6" />
+    <circle cx="12" cy="19" r="2.6" />
+    <circle cx="5" cy="12" r="2.6" />
+    <path d="M12 11v2M11 12h2" stroke-width="1.3" />
+  </Svg>
+);
+export const MirrorIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 3v18" stroke-dasharray="2 2" />
+    <path d="M9 6v12H2.5z" fill="currentColor" fill-opacity="0.35" />
+    <path d="M15 6v12h6.5z" />
+  </Svg>
+);
 export const PlaneIcon = (p: P) => (
   <Svg {...p}>
     <path d="M3 15l7-8h11l-7 8z" />
@@ -150,5 +203,13 @@ export function ItemIcon({ kind, size = 20 }: { kind: string; size?: number }) {
   if (kind === 'extrude') return <ExtrudeIcon size={size} />;
   if (kind === 'cut') return <CutIcon size={size} />;
   if (kind === 'revolve') return <RevolveIcon size={size} />;
+  if (kind === 'fillet') return <FilletIcon size={size} />;
+  if (kind === 'chamfer') return <ChamferIcon size={size} />;
+  if (kind === 'shell') return <ShellIcon size={size} />;
+  if (kind === 'hole') return <HoleIcon size={size} />;
+  if (kind === 'text') return <TextIcon size={size} />;
+  if (kind === 'pattern') return <PatternIcon size={size} />;
+  if (kind === 'circular') return <CircularIcon size={size} />;
+  if (kind === 'mirror') return <MirrorIcon size={size} />;
   return <PlaneIcon size={size} />;
 }

@@ -6,9 +6,10 @@ import opencascade, { type InitOpenCascadeOptions } from 'replicad-opencascadejs
 import wasmUrl from 'replicad-opencascadejs/wasm?url';
 import fontUrl from '../assets/fonts/Fredoka-Bold.ttf?url';
 import { setOC } from 'replicad';
-import { buildTree, describeKernelError, heapBytes } from './core';
+import { buildTree, describeKernelError, heapBytes, partTopo, tryBuild } from './core';
 import { fontInstalled, installFont } from './font';
 import type { FeatureTree } from '../model/featureTree';
+import { teenItems } from '../model/teenTree';
 import { analyzeTree, exportTree } from './printCore';
 import type { FromWorker, ToWorker } from './protocol';
 
@@ -68,6 +69,9 @@ const ready = startEngine().then(
   },
 );
 
+const hasLetters = (tree: FeatureTree): boolean =>
+  tree.features.some((f) => f.kind === 'text') || teenItems(tree).some((x) => x.kind === 'text');
+
 /**
  * The letters font is only downloaded when a build has letters in it (the font parser
  * is part of the engine, but the 35 kB file is not needed until then). It is saved for
@@ -76,7 +80,7 @@ const ready = startEngine().then(
  */
 let fontLoading: Promise<void> | null = null;
 async function ensureFont(tree: FeatureTree): Promise<void> {
-  if (fontInstalled() || !tree.features.some((f) => f.kind === 'text')) return;
+  if (fontInstalled() || !hasLetters(tree)) return;
   fontLoading ??= (async () => {
     try {
       const res = await fetch(fontUrl, { cache: 'no-store' });
@@ -109,5 +113,9 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
   } else if (msg.type === 'export') {
     const result = exportTree(msg.tree, msg.bed, msg.format, msg.title);
     send({ type: 'exported', id: msg.id, result }, result.ok ? [result.bytes.buffer] : []);
+  } else if (msg.type === 'topo') {
+    send({ type: 'topo', id: msg.id, result: partTopo(msg.tree) });
+  } else if (msg.type === 'try') {
+    send({ type: 'try', id: msg.id, result: tryBuild(msg.tree) });
   }
 };
