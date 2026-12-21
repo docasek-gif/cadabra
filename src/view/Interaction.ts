@@ -3,6 +3,7 @@
 // - tap empty floor: select nothing
 // - drag the selected shape: slide it on the floor, snapped to the grid (one undo step)
 // - drag anything else: the view turns (OrbitControls does that)
+// - while "Stick" waits for a tap: a tap says where to stick the selected shape
 import type { Feature, FeatureTree } from '../model/featureTree';
 import type { Unit } from '../state/settings';
 import { moveShape } from '../workspace/actions';
@@ -16,6 +17,9 @@ export interface InteractionHost {
   getUnit: () => Unit;
   select: (id: string | null) => void;
   change: (tree: FeatureTree, mergeKey: string) => void;
+  /** "Stick to a face" is waiting for a tap (Polish 1d): a tap goes to `stickTap`, not to selecting. */
+  isSticking?: () => boolean;
+  stickTap?: (clientX: number, clientY: number) => void;
 }
 
 /** Which shape a tap chooses: the nearest, or the next one behind if the nearest is already selected. */
@@ -65,7 +69,9 @@ export class Interaction {
     // The selected shape is grabbed when it is the nearest thing under the finger. A
     // selected hole is also grabbed when it is hidden inside a solid (that's where it lives).
     const top = feature?.mode === 'hole' ? hits.find((h) => h.id === selected) : hits[0];
-    const takeOver = feature !== undefined && top?.id === selected;
+    // While sticking, a drag turns the view (to find the face) and never moves the shape.
+    const sticking = this.host.isSticking?.() === true;
+    const takeOver = !sticking && feature !== undefined && top?.id === selected;
     const a: Active = {
       pointerId: e.pointerId,
       x: e.clientX,
@@ -109,6 +115,10 @@ export class Interaction {
     if (!a || e.pointerId !== a.pointerId) return;
     this.stop();
     if (a.dragging) return;
+    if (this.host.isSticking?.() && this.host.stickTap) {
+      this.host.stickTap(e.clientX, e.clientY);
+      return;
+    }
     this.host.select(chooseTap(a.hits, this.host.getSelected()));
   };
 

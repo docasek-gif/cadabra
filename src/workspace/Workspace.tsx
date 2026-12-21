@@ -14,6 +14,7 @@ import type { FeatureTree } from '../model/featureTree';
 import { hasContent } from '../model/teenTree';
 import { featureCenter, stepRow, type SizeKey } from '../model/geometry';
 import { withoutTurn, type RotAxis } from '../model/rotation';
+import { canStick, chooseStickHit, stickShape, STICK_NOTES } from '../model/stick';
 import type { EditorSnapshot, ProjectEditor } from '../project/editor';
 import { closeBuild } from '../project/launch';
 import { noteSettled } from '../project/session';
@@ -57,6 +58,8 @@ import { Handles } from './Handles';
 import { PropertiesPanel } from './PropertiesPanel';
 import { PrintSheet, type PrintCheck } from './PrintSheet';
 import { Tray } from './Tray';
+import { StickIcon } from './StickIcon';
+import './stick.css';
 
 declare global {
   interface Window {
@@ -110,6 +113,9 @@ export default function Workspace({
   const [nice, setNice] = useState(false);
   const [lockedNote, setLockedNote] = useState(false);
   const [noteShown, setNoteShown] = useState(notice ?? null);
+  // "Stick to a face" (Polish 1d): the shape waiting to be stuck, and a kind note.
+  const [sticking, setSticking] = useState<string | null>(null);
+  const [stickNote, setStickNote] = useState<string | null>(null);
   const settled = useRef(false);
   // The drawing screen. A reload in the middle of a drawing puts the child back in it.
   const [drawing, setDrawing] = useState<{ createdId: string | null } | null>(() => {
@@ -127,8 +133,20 @@ export default function Workspace({
   const selected = tree.features.find((f) => f.id === selectedId) ?? null;
 
   // Latest values for the callbacks the 3D view keeps (they must not go stale).
-  const live = useRef({ tree, selectedId, unit });
-  live.current = { tree, selectedId, unit };
+  const live = useRef({ tree, selectedId, unit, sticking });
+  live.current = { tree, selectedId, unit, sticking };
+
+  // Picking another shape (or none) stops "Stick".
+  useEffect(() => {
+    setSticking((s) => (s !== null && s !== selectedId ? null : s));
+    setStickNote(null);
+  }, [selectedId]);
+  // A note goes away by itself after a moment.
+  useEffect(() => {
+    if (!stickNote) return;
+    const t = setTimeout(() => setStickNote(null), 4000);
+    return () => clearTimeout(t);
+  }, [stickNote]);
 
   useEffect(() => {
     const off = client.subscribe(setEngine);
@@ -290,6 +308,33 @@ export default function Workspace({
         setSelectedId(id);
       },
       change: (t, key) => editor.change(t, key),
+      isSticking: () => live.current.sticking !== null,
+      stickTap: (x, y) => {
+        const { tree: t, sticking: id, unit: u } = live.current;
+        if (!id) return;
+        const pick = chooseStickHit(t, id, viewer.pickModelAll(x, y));
+        if (pick === null) {
+          // Empty space: stop sticking (the shape stays selected).
+          track('stick cancelled');
+          setSticking(null);
+          setStickNote(null);
+          return;
+        }
+        if (pick === 'self' || pick === 'no-target') {
+          setStickNote(STICK_NOTES[pick]);
+          return;
+        }
+        const r = stickShape(t, id, pick.hit, pick.target, u);
+        if (!r.ok) {
+          track(`stick: ${r.problem}`);
+          setStickNote(STICK_NOTES[r.problem]);
+          return;
+        }
+        track(`stick to ${pick.target.kind}`);
+        editor.change(r.tree);
+        setSticking(null);
+        setStickNote(null);
+      },
     });
     return () => it.dispose();
   }, [viewer, editor]);
@@ -311,7 +356,10 @@ export default function Workspace({
       if (t instanceof HTMLElement && t.isContentEditable) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
-      if (mod && k === 'z' && !e.shiftKey) editor.undo();
+      if (e.key === 'Escape' && live.current.sticking) {
+        setSticking(null);
+        setStickNote(null);
+      } else if (mod && k === 'z' && !e.shiftKey) editor.undo();
       else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) editor.redo();
       else if (!mod && (e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
         track('remove shape (key)');
@@ -398,6 +446,23 @@ export default function Workspace({
     if (!selected) return;
     track('straighten');
     change(straightenShape(tree, selected.id));
+  };
+  const onStick = () => {
+    if (!selected) return;
+    if (sticking === selected.id) {
+      track('stick off');
+      setSticking(null);
+      setStickNote(null);
+      return;
+    }
+    if (!canStick(tree, selected.id)) {
+      track('stick: only one');
+      setStickNote(STICK_NOTES['only-one']);
+      return;
+    }
+    track('stick on');
+    setStickNote(null);
+    setSticking(selected.id);
   };
   const onCopy = () => {
     if (!selected) return;
@@ -527,7 +592,24 @@ export default function Workspace({
             tree={tree}
             selectedId={selected?.id ?? null}
           />
-          <Handles viewer={viewer} feature={selected} tree={tree} unit={unit} change={change} />
+          <Handles
+            viewer={viewer}
+            feature={sticking ? null : selected}
+            tree={tree}
+            unit={unit}
+            change={change}
+          />
+
+          {(sticking !== null || stickNote) && (
+            <p
+              class={`stick-hint ${stickNote ? 'note' : ''}`}
+              role="status"
+              data-testid="stick-hint"
+            >
+              <StickIcon size={26} />
+              <span>{stickNote ?? 'Tap where it should stick'}</span>
+            </p>
+          )}
 
           {noteShown && (
             <p class="notice stage-notice" role="alert" data-testid="ws-notice">
@@ -631,6 +713,8 @@ export default function Workspace({
             selected && change(setText(tree, selected.id, word), `text-${selected.id}`)
           }
           focusId={focusId}
+          sticking={sticking !== null && sticking === selected?.id}
+          onStick={onStick}
         />
       </div>
 
