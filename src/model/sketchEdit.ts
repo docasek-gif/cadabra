@@ -18,6 +18,7 @@ import {
   TAU,
   type PointMap,
 } from './sketchGeom';
+import { bendToFit, canBend, whyFixed } from './sketchBend';
 import {
   buildGroups,
   solveSketch,
@@ -222,7 +223,22 @@ export function setDim(sk: SketchItem, target: NewDim, mm: number): EditResult {
     id = nextId(sk, 'd');
     dims = [...sk.dims, { ...probe, id }];
     const g = buildGroups({ ...sk, dims });
-    if (g.status.get(id) !== 'ok' && target.t !== 'r') {
+    const st = g.status.get(id);
+    if (st !== 'ok' && target.t === 'len') {
+      // Fix 1: the other sizes decide this line only through the angles the lines were drawn
+      // at. A shape can bend at a corner, so the length is taken if one corner can bend to fit
+      // it while every other size still holds; otherwise the plain reason is given.
+      let out: SketchItem | null = null;
+      if (st === 'conflict') out = bendToFit({ ...sk, dims });
+      else if (canBend(sk, target.e)) {
+        // The typed length is the one it has now: keep it as the line's own size.
+        const s = solveSketch({ ...sk, dims });
+        if (s.ok) out = s.sketch;
+      }
+      if (out) return { ok: true, sketch: out, id };
+      return { ok: false, why: whyFixed(sk, target.e) };
+    }
+    if (st !== 'ok' && target.t !== 'r') {
       return {
         ok: false,
         why: 'That size is already set by the other sizes. Change one of those instead.',
@@ -231,18 +247,51 @@ export function setDim(sk: SketchItem, target: NewDim, mm: number): EditResult {
   }
   const r = solveSketch({ ...sk, dims });
   if (r.ok) return { ok: true, sketch: r.sketch, id };
-  // Sides that are all the same length (a ready-made polygon, a rhombus) stay the same
-  // length when one of them is changed. This only runs where the change used to be refused.
   const was = sk.dims.find((d) => d.id === id);
-  if (r.reason === 'conflict' && was && was.t === 'len' && target.t === 'len') {
-    const same = (d: SkDim) => d.t === 'len' && Math.abs(d.v - was.v) <= 1e-9 * Math.max(1, was.v);
-    if (sk.dims.filter(same).length > 1) {
-      const all = sk.dims.map((d) => (same(d) ? { ...d, v: mm } : d)) as SkDim[];
-      const r2 = solveSketch({ ...sk, dims: all });
-      if (r2.ok) return { ok: true, sketch: r2.sketch, id };
+  const sameAsWas = (d: SkDim) =>
+    !!was && d.t === 'len' && Math.abs(d.v - was.v) <= 1e-9 * Math.max(1, was.v);
+  const equalSides = (all: boolean) => {
+    // Sides that are all the same length (a ready-made polygon, a rhombus) stay the same
+    // length when one of them is changed. This only runs where the change used to be refused.
+    if (!(r.reason === 'conflict' && was && was.t === 'len' && target.t === 'len')) return null;
+    if (sk.dims.filter(sameAsWas).length <= 1) return null;
+    if (all && !wholeShapeSame(sk, target.e, sameAsWas)) return null;
+    const next = sk.dims.map((d) => (sameAsWas(d) ? { ...d, v: mm } : d)) as SkDim[];
+    const r2 = solveSketch({ ...sk, dims: next });
+    return r2.ok ? r2.sketch : null;
+  };
+  // A shape whose every side has the same length (ready-made polygon) stays regular.
+  const regular = equalSides(true);
+  if (regular) return { ok: true, sketch: regular, id };
+  // Fix 1: otherwise only the size that was typed changes, and the shape bends at one corner.
+  if (r.reason === 'conflict' && target.t === 'len') {
+    const bent = bendToFit({ ...sk, dims });
+    if (bent) return { ok: true, sketch: bent, id };
+  }
+  // As before Fix 1, as a last resort.
+  const sides = equalSides(false);
+  if (sides) return { ok: true, sketch: sides, id };
+  return { ok: false, why: SOLVE_MESSAGES[r.reason] };
+}
+
+/** Is every line of the shape this line belongs to sized, all with a size that `same` accepts? */
+function wholeShapeSame(sk: SketchItem, lineId: string, same: (d: SkDim) => boolean): boolean {
+  const lines = sk.entities.filter((e): e is Extract<SkEntity, { t: 'line' }> => e.t === 'line');
+  const seen = new Set<string>([lineId]);
+  const todo = [lineId];
+  while (todo.length > 0) {
+    const cur = lines.find((l) => l.id === todo.pop());
+    if (!cur) continue;
+    for (const l of lines) {
+      if (seen.has(l.id)) continue;
+      const touches = [l.a, l.b].some((p) => p !== ORIGIN_ID && (p === cur.a || p === cur.b));
+      if (touches) {
+        seen.add(l.id);
+        todo.push(l.id);
+      }
     }
   }
-  return { ok: false, why: SOLVE_MESSAGES[r.reason] };
+  return [...seen].every((id) => sk.dims.some((d) => d.t === 'len' && d.e === id && same(d)));
 }
 
 function targetExists(sk: SketchItem, t: NewDim): boolean {
