@@ -28,6 +28,7 @@ import {
   insertItem,
   isCopyFeature,
   isEditFeature,
+  isFeature,
   nextName,
   renameItem,
   replaceItem,
@@ -80,6 +81,8 @@ import {
 } from '../model/placing';
 import { findFace } from '../model/partRefs';
 import { nothingPicked, type PlaceInfo } from './CopyFields';
+import { FixBox, useFixIts } from './FixIts';
+import { againLabel, type Fix } from '../model/fixIts';
 import { PlaceOverlay } from './PlaceOverlay';
 import { faceAt, onPlaneAt, partAt, PickOverlay, usePartTopo, watchTaps } from './PartPicker';
 import { SketchInteraction, type DimAsk, type Pick, type Tool } from './SketchInteraction';
@@ -1156,10 +1159,63 @@ export default function TeenWorkspace({
           ? mode.sketchId
           : null;
 
-  const featureError =
+  const draftError =
     mode.kind === 'feature'
-      ? (engine.errors.find((e) => e.featureId === mode.draft.id)?.message ?? null)
+      ? (engine.errors.find((e) => e.featureId === mode.draft.id) ?? null)
       : null;
+  const featureError = draftError?.message ?? null;
+  const draftEmpty =
+    mode.kind === 'feature' &&
+    ((editing !== null && pickCount(editing) === 0) || nothingPicked(mode.draft) || wantsFace);
+  const draftLost = (picksInfo?.lost ?? 0) > 0;
+  // Fix-it hints: for the step in the panel, or else for the one the banner is about.
+  const inPanel = draftError !== null && firstError?.featureId === draftError.featureId;
+  const fixable = inPanel ? (draftEmpty || draftLost ? null : draftError) : firstError;
+  const fixState = useFixIts(
+    client,
+    work,
+    engine.status === 'error' ? null : fixable,
+    engine.status !== 'ready',
+    unit,
+    !inPanel,
+  );
+  /** Keep what is in the panel, before going somewhere else to change something. */
+  const keepDraft = () => {
+    if (mode.kind !== 'feature' || draftEmpty) return;
+    const was = findItem(tree, mode.draft.id);
+    if (JSON.stringify(was) !== JSON.stringify(mode.draft) && work !== tree) editor.change(work);
+  };
+  const onFix = (fix: Fix) => {
+    track(`fix-it ${fix.key}`);
+    if (fix.do === 'undo') editor.undo();
+    else if (fix.do === 'kid') onMode('kid');
+    else if (fix.do === 'sketch') {
+      keepDraft();
+      openSketch(fix.id);
+    } else if (fix.do === 'open') {
+      const it = findItem(work, fix.id);
+      keepDraft();
+      if (it) pickItem(it);
+    } else {
+      const next = fix.edit(work);
+      const it = mode.kind === 'feature' ? findItem(next, mode.draft.id) : null;
+      const same = (a: FeatureTree, b: FeatureTree) => JSON.stringify(a) === JSON.stringify(b);
+      if (
+        mode.kind === 'feature' &&
+        it &&
+        isFeature(it) &&
+        same(replaceItem(next, mode.draft), work)
+      ) {
+        // Only the step in the panel changes: OK keeps it, Cancel doesn't.
+        setNote(null);
+        setWsMode({ ...mode, draft: it });
+        return;
+      }
+      keepDraft(); // its own undo step, so undoing the fix doesn't take it away
+      editor.change(next);
+      if (mode.kind === 'feature') setMode({ kind: 'part' });
+    }
+  };
 
   const panel = (() => {
     if (mode.kind === 'sketch' && sketch && status)
@@ -1199,9 +1255,22 @@ export default function TeenWorkspace({
           error={featureError}
           picks={picksInfo}
           place={placeInfo}
-          empty={
-            (editing !== null && pickCount(editing) === 0) || nothingPicked(mode.draft) || wantsFace
+          fixes={
+            inPanel &&
+            draftError && (
+              <FixBox
+                error={draftError}
+                state={{
+                  ...fixState,
+                  // This step's own panel is open already.
+                  open: fixState.open.filter((f) => f.do !== 'open'),
+                }}
+                below={false}
+                onFix={onFix}
+              />
+            )
           }
+          empty={draftEmpty}
           onChange={(d) => setWsMode({ ...mode, draft: d })}
           onOk={okFeature}
           onCancel={() => setMode({ kind: 'part' })}
@@ -1901,9 +1970,21 @@ export default function TeenWorkspace({
                     data-testid="fail-edit"
                     onClick={() => pickItem(failedItem)}
                   >
-                    Edit {failedItem.name}
+                    {firstError.code === 'teen-lost' || firstError.code === 'teen-picks'
+                      ? againLabel(failedItem)
+                      : `Edit ${failedItem.name}`}
                   </button>
                 )}
+                <FixBox
+                  error={firstError}
+                  state={{
+                    ...fixState,
+                    // "Edit …" above does the same, unless another step's panel is in the way.
+                    open: fixState.open.filter((f) => f.do !== 'open' || mode.kind === 'feature'),
+                  }}
+                  below
+                  onFix={onFix}
+                />
               </div>
             )}
 

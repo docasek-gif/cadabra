@@ -6,7 +6,7 @@ import opencascade, { type InitOpenCascadeOptions } from 'replicad-opencascadejs
 import wasmUrl from 'replicad-opencascadejs/wasm?url';
 import fontUrl from '../assets/fonts/Fredoka-Bold.ttf?url';
 import { setOC } from 'replicad';
-import { buildTree, describeKernelError, heapBytes, partTopo } from './core';
+import { buildTree, describeKernelError, heapBytes, partTopo, tryBuild } from './core';
 import { fontInstalled, installFont } from './font';
 import type { FeatureTree } from '../model/featureTree';
 import { teenItems } from '../model/teenTree';
@@ -115,5 +115,7 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
     send({ type: 'exported', id: msg.id, result }, result.ok ? [result.bytes.buffer] : []);
   } else if (msg.type === 'topo') {
     send({ type: 'topo', id: msg.id, result: partTopo(msg.tree) });
+  } else if (msg.type === 'try') {
+    send({ type: 'try', id: msg.id, result: tryBuild(msg.tree) });
   }
 };

@@ -1264,3 +1264,22 @@ test('M9c teen: text cut into the front, and turned', async ({ page }) => {
   await m9cBuilt(page);
   await page.screenshot(shot('m9c-text-cut'));
 });
+
+test('M9c teen: fix-it hints', async ({ page }) => {
+  await f1Open(page, 'Wall plate', m9bPlate());
+  await page.getByTestId('tool-fillet').click();
+  await m9Tap(page, 3.5, 1, 0.5);
+  await page.getByTestId('edit-size').fill('2');
+  await expect(page.getByTestId('fix-smaller')).toBeVisible();
+  await m9cBuilt(page);
+  await page.screenshot(shot('m9c-fix-panel'));
+  await page.getByTestId('fix-smaller').click();
+  await page.getByTestId('feature-ok').click();
+  await m9bHole(page);
+  await page.getByTestId('hole-x').fill('6');
+  await expect(page.getByTestId('feature-error')).toBeVisible();
+  await page.getByTestId('feature-ok').click();
+  await expect(page.getByTestId('fix-off')).toBeVisible();
+  await m9cBuilt(page);
+  await page.screenshot(shot('m9c-fix-banner'));
+});

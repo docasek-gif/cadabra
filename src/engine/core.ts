@@ -28,6 +28,7 @@ import { mulVec, rotMatrix, rotOf, type Rot } from '../model/rotation';
 import { applyTeen } from './teenCore';
 import { MESH_OPTIONS, readTopo } from './topo';
 import type { PartTopo } from '../model/partRefs';
+import type { Tried } from '../model/fixIts';
 
 export interface MeshData {
   vertices: Float32Array; // x, y, z for each point (mm)
@@ -452,4 +453,13 @@ export function partTopo(tree: FeatureTree): TopoResult {
   } finally {
     built.shape.delete();
   }
+}
+
+/** Only whether it builds (fix-it hints try things out this way). Never throws. */
+export function tryBuild(tree: FeatureTree): Tried {
+  const r = buildShape(tree);
+  if (!r.ok) return { ok: false, errors: r.errors };
+  const empty = !r.shape || isEmpty(r.shape);
+  r.shape?.delete();
+  return { ok: true, empty };
 }

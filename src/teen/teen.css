@@ -1296,3 +1296,52 @@
   padding-left: 9px;
   border-left: 1px solid var(--tw-line);
 }
+
+/* Milestone 9c: fix-it hints, under the message of a step that can't be built. */
+.fix-box {
+  margin-top: 8px;
+  padding: 8px 10px 10px;
+  background: var(--tw-orange-soft);
+  border: 1px solid #f1c39c;
+  border-radius: 8px;
+}
+.fix-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: #b4520c;
+}
+.fix-box p {
+  margin: 6px 0 0;
+}
+.fix-btns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.fix-btns .panel-btn {
+  margin: 0;
+  min-height: 48px;
+  padding: 6px 14px;
+  text-align: left;
+  background: #fff;
+}
+.fix-btns .muted {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+}
+.panel-dock .fix-btns {
+  flex-direction: column;
+  align-items: stretch;
+}
+.fail-banner {
+  max-height: calc(100% - 74px);
+  overflow-y: auto;
+}
+.fail-banner.info {
+  max-height: none;
+}

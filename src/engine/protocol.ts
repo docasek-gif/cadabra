@@ -1,5 +1,6 @@
 // Messages between the screen (main thread) and the engine worker.
 import type { FeatureTree } from '../model/featureTree';
+import type { Tried } from '../model/fixIts';
 import type { BedVolume } from '../print/mesh';
 import type { BuildResult, TopoResult } from './core';
 import type { AnalyzeResult, ExportFormat, ExportResult } from './printCore';
@@ -17,7 +18,9 @@ export type ToWorker =
       title: string;
     }
   // Teen mode: the part's edges and faces, to pick from (fillet, chamfer, shell).
-  | { type: 'topo'; id: number; tree: FeatureTree };
+  | { type: 'topo'; id: number; tree: FeatureTree }
+  // Fix-it hints: does this build? Nothing is shown.
+  | { type: 'try'; id: number; tree: FeatureTree };
 
 export type FromWorker =
   | { type: 'ready'; initMs: number; heapBytes: number }
@@ -25,4 +28,5 @@ export type FromWorker =
   | { type: 'built'; id: number; result: BuildResult; heapBytes: number }
   | { type: 'checked'; id: number; result: AnalyzeResult }
   | { type: 'exported'; id: number; result: ExportResult }
-  | { type: 'topo'; id: number; result: TopoResult };
+  | { type: 'topo'; id: number; result: TopoResult }
+  | { type: 'try'; id: number; result: Tried };

@@ -111,6 +111,10 @@ export function AngleField({
   onDegrees: (v: number) => void;
 }) {
   const [text, setText] = useState(String(value));
+  const typed = Number(text.replace(',', '.').replace('°', '').trim());
+  useEffect(() => {
+    if (typed !== value) setText(String(value)); // changed by something else (a fix-it hint)
+  }, [value]);
   return (
     <label class="field">
       <span>
@@ -155,6 +159,9 @@ export function CountField({
     onCount(n);
   };
   const typed = /^\d{1,6}$/.test(text.trim()) ? Number(text) : null;
+  useEffect(() => {
+    if (typed !== value) setText(String(value)); // changed by something else (a fix-it hint)
+  }, [value]);
   return (
     <div class="field">
       <span>

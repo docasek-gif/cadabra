@@ -8,6 +8,7 @@
 import { recordError } from '../log/errorLog';
 import { track } from '../log/breadcrumbs';
 import type { FeatureTree } from '../model/featureTree';
+import type { Tried } from '../model/fixIts';
 import { MESSAGES, type FeatureError } from '../model/validate';
 import { applyResult, initialState, type EngineState } from './lastGood';
 import type { BedVolume } from '../print/mesh';
@@ -43,6 +44,8 @@ export interface EngineClientOptions {
   buildTimeoutMs?: number;
   /** Printing jobs (check, export) give up after this long. */
   auxTimeoutMs?: number;
+  /** A fix-it hint isn't worth waiting for longer than this. */
+  tryTimeoutMs?: number;
   log?: (reason: unknown) => void;
 }
 
@@ -69,6 +72,7 @@ export class EngineClient {
   private readonly initTimeoutMs: number;
   private readonly buildTimeoutMs: number;
   private readonly auxTimeoutMs: number;
+  private readonly tryTimeoutMs: number;
   private readonly log: (reason: unknown) => void;
 
   private worker: WorkerLike | null = null;
@@ -85,6 +89,7 @@ export class EngineClient {
     this.initTimeoutMs = opts.initTimeoutMs ?? 120_000;
     this.buildTimeoutMs = opts.buildTimeoutMs ?? 30_000;
     this.auxTimeoutMs = opts.auxTimeoutMs ?? 60_000;
+    this.tryTimeoutMs = opts.tryTimeoutMs ?? 12_000;
     this.log = opts.log ?? defaultLog;
     this.snap = {
       ...initialState(),
@@ -145,6 +150,12 @@ export class EngineClient {
     );
   }
 
+  /** Does this build? For fix-it hints; failures are expected, so nothing is logged. Rejects
+   * if the engine fails or takes too long. */
+  tryBuild(tree: FeatureTree): Promise<Tried> {
+    return this.request<Tried>((id) => ({ type: 'try', id, tree }));
+  }
+
   /** "Try again" after the engine failed to start. */
   retry(): void {
     if (this.snap.status !== 'error') return;
@@ -197,9 +208,10 @@ export class EngineClient {
         job.reject(e instanceof Error ? e : new Error(String(e)));
         continue;
       }
+      const limit = job.msg.type === 'try' ? this.tryTimeoutMs : this.auxTimeoutMs;
       job.timer = setTimeout(
-        () => this.onAuxTimeout(w, `${job.msg.type} took longer than ${this.auxTimeoutMs} ms`),
-        this.auxTimeoutMs,
+        () => this.onAuxTimeout(w, `${job.msg.type} took longer than ${limit} ms`),
+        limit,
       );
     }
   }
@@ -288,6 +300,7 @@ export class EngineClient {
       case 'checked':
       case 'exported':
       case 'topo':
+      case 'try':
         this.finishAux(msg.id, msg.result);
         return;
       case 'built': {
@@ -341,9 +354,19 @@ export class EngineClient {
     this.inFlight = null;
     // Printing jobs that were running die with the worker; the screen just shows a message.
     const hadAux = [...this.aux.values()].some((j) => j.sent);
+    // The worker takes its jobs in order. If it died while only trying out a fix, the build
+    // waiting behind that did nothing wrong: it is built by the fresh worker.
+    const trying = [...this.aux].some(
+      ([id, j]) => j.sent && j.msg.type === 'try' && job !== null && id < job.id,
+    );
     if (hadAux) {
       this.log(new Error(`engine crashed during a printing job: ${detail}`));
       this.rejectAux(new Error('engine crashed'), true);
+    }
+    if (job && trying) {
+      this.pending ??= job.tree;
+      this.start();
+      return;
     }
     if (!job && hadAux) {
       this.start(); // a fresh worker; the model on screen is untouched

@@ -1,5 +1,6 @@
 // The right panel for a feature: a new one (Cancel / OK) or one picked in the tree (its
 // numbers change the part right away while the panel is open; OK keeps them).
+import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { FeatureTree } from '../model/featureTree';
 import { pickCount } from '../model/partPicks';
@@ -76,6 +77,8 @@ interface Props {
   unit: Unit;
   /** The engine's message for this feature, if it failed. */
   error: string | null;
+  /** Fix-it hints, shown under the error. */
+  fixes?: ComponentChildren;
   /** Only for a fillet, chamfer or shell. */
   picks?: PicksInfo | null;
   /** Only for a hole, text, a pattern or a mirror. */
@@ -96,6 +99,7 @@ export function FeaturePanel({
   isNew,
   unit,
   error,
+  fixes,
   picks,
   place,
   empty,
@@ -123,7 +127,7 @@ export function FeaturePanel({
   const [room, setRoom] = useState(0);
   useLayoutEffect(() => {
     setRoom((r) => Math.max(r, errorBox.current?.offsetHeight ?? 0));
-  }, [shownError]);
+  });
 
   const extrude = (d: ExtrudeItem) => (
     <>
@@ -388,6 +392,7 @@ export function FeaturePanel({
             <div class="fail-box" role="alert" data-testid="feature-error" ref={errorBox}>
               <strong>This step can't be built</strong>
               <p>{shownError}</p>
+              {fixes}
             </div>
           )}
         </div>
