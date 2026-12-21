@@ -851,10 +851,35 @@ export default function TeenWorkspace({
       return (
         <aside class="side-panel" data-testid="check-panel">
           <h2>Check</h2>
+          {/* CI fix: Turn part comes before the check's lines. Those lines change while the
+              check runs and wrap differently with other fonts (Linux's wraps them to two
+              lines in this column), so above the buttons they moved them as they were tapped. */}
+          {hasContent(tree) && (
+            <section class="turn-part" data-testid="turn-part">
+              <h3>Turn part</h3>
+              <p class="muted">How it sits on the print bed. The files use this too.</p>
+              <TurnControls
+                rot={rotOf({ rot: tree.turn }) ?? { x: 0, y: 0, z: 0 }}
+                layLabel="Lay it down"
+                onTurn={(axis, dir) => {
+                  track(`turn part ${axis} ${dir > 0 ? '+' : '−'}`);
+                  editor.change(turnTree(editor.tree, (v) => stepRot(v, axis, dir)));
+                }}
+                onLayDown={() => {
+                  track('lay part down');
+                  editor.change(turnTree(editor.tree, layDown));
+                }}
+                onStraighten={() => {
+                  track('straighten part');
+                  editor.change(turnTree(editor.tree, straighten));
+                }}
+              />
+            </section>
+          )}
           {check.status === 'checking' && <p class="muted">Checking…</p>}
           {check.status === 'checking' && hasContent(tree) && (
             // Polish 1c: holds the place of the "Size …" line that comes with the result, so
-            // the Turn part buttons below don't jump down while they are being tapped.
+            // the button below doesn't jump down while the check runs.
             <p class="muted" aria-hidden="true">
               Size …
             </p>
@@ -880,28 +905,6 @@ export default function TeenWorkspace({
               {formatLength(check.analysis.size.y, unit, 'teen')} ×{' '}
               {formatLength(check.analysis.size.z, unit, 'teen')}
             </p>
-          )}
-          {hasContent(tree) && (
-            <section class="turn-part" data-testid="turn-part">
-              <h3>Turn part</h3>
-              <p class="muted">How it sits on the print bed. The files use this too.</p>
-              <TurnControls
-                rot={rotOf({ rot: tree.turn }) ?? { x: 0, y: 0, z: 0 }}
-                layLabel="Lay it down"
-                onTurn={(axis, dir) => {
-                  track(`turn part ${axis} ${dir > 0 ? '+' : '−'}`);
-                  editor.change(turnTree(editor.tree, (v) => stepRot(v, axis, dir)));
-                }}
-                onLayDown={() => {
-                  track('lay part down');
-                  editor.change(turnTree(editor.tree, layDown));
-                }}
-                onStraighten={() => {
-                  track('straighten part');
-                  editor.change(turnTree(editor.tree, straighten));
-                }}
-              />
-            </section>
           )}
           <button type="button" class="panel-btn primary" onClick={() => setPrintOpen(true)}>
             Export for printing
