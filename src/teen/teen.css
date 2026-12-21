@@ -188,6 +188,12 @@
   border-bottom: 1px solid var(--tw-line);
   flex: none;
   height: 76px;
+  /* More tools than fit on a small tablet: the row scrolls sideways. */
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.tw-tools > * {
+  flex: none;
 }
 .tw-tools .tool {
   border: 0;
@@ -1027,4 +1033,60 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* Milestone 9: picking edges and faces (fillet, chamfer, shell). */
+.pick-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: hidden;
+}
+.pick-overlay path {
+  fill: none;
+  stroke: var(--tw-blue);
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pick-overlay .hover-edge,
+.pick-overlay .hover-face path {
+  stroke-opacity: 0.4;
+}
+.pick-overlay .picked-edge.back,
+.pick-overlay .back path {
+  stroke-width: 2;
+  stroke-dasharray: 3 5;
+}
+.pick-overlay .picked-face path,
+.pick-overlay .hover-face path {
+  stroke-width: 2.5;
+}
+.pick-overlay .picked-face .fill {
+  fill: rgba(47, 111, 228, 0.22);
+  stroke: none;
+}
+.pick-overlay .hover-face .fill {
+  fill: rgba(47, 111, 228, 0.1);
+  stroke: none;
+}
+.picks-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+}
+.picks-none {
+  color: var(--tw-blue);
+  font-weight: 600;
+}
+.panel-note .panel-btn {
+  margin-top: 8px;
+}
+.panel-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }

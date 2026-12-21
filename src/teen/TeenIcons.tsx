@@ -110,6 +110,24 @@ export const RevolveIcon = (p: P) => (
     <path d="M17 6.5L19 9l-2.8 1" />
   </Svg>
 );
+// Milestone 9.
+export const FilletIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 20V6h7a9 9 0 0 1 9 9v5z" />
+    <path d="M13.5 6H20v6.5" stroke-dasharray="2 2" />
+  </Svg>
+);
+export const ChamferIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 20V6h7l9 9v5z" />
+    <path d="M13.5 6H20v6.5" stroke-dasharray="2 2" />
+  </Svg>
+);
+export const ShellIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 5v15h16V5h-3.5v11.5h-9V5z" />
+  </Svg>
+);
 export const PlaneIcon = (p: P) => (
   <Svg {...p}>
     <path d="M3 15l7-8h11l-7 8z" />
@@ -150,5 +168,8 @@ export function ItemIcon({ kind, size = 20 }: { kind: string; size?: number }) {
   if (kind === 'extrude') return <ExtrudeIcon size={size} />;
   if (kind === 'cut') return <CutIcon size={size} />;
   if (kind === 'revolve') return <RevolveIcon size={size} />;
+  if (kind === 'fillet') return <FilletIcon size={size} />;
+  if (kind === 'chamfer') return <ChamferIcon size={size} />;
+  if (kind === 'shell') return <ShellIcon size={size} />;
   return <PlaneIcon size={size} />;
 }

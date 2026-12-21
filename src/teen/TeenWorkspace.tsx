@@ -1,5 +1,5 @@
 // Cadabra Teen's workspace: sketches with typed sizes, and ordered features (extrude, cut,
-// revolve) in an editable feature tree with a rollback bar. Like the kid workspace, every
+// revolve, fillet, chamfer, shell) in an editable feature tree with a rollback bar. Like the kid workspace, every
 // change goes through the ProjectEditor (undo, autosave, crash recovery), and the engine
 // keeps showing the last model that built.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -15,13 +15,16 @@ import { shownSketches, sketchesBox } from '../model/sketchShow';
 import { sketchTags } from '../model/sketchTags';
 import { newSketch } from '../model/sketchEdit';
 import {
+  activeItems,
   defaultSketchFor,
   deleteItems,
   dependentsOf,
   findItem,
   findSketch,
   hasContent,
+  hasSolid,
   insertItem,
+  isEditFeature,
   nextName,
   renameItem,
   replaceItem,
@@ -34,7 +37,9 @@ import {
 import {
   AXIS_Y,
   type BasePlane,
+  type EditFeature,
   type PlaneRef,
+  type SketchFeature,
   type SketchItem,
   type SketchPlane,
   type TeenFeature,
@@ -52,7 +57,10 @@ import type { Viewer } from '../view/Viewer';
 import { CubeLogo, RedoIcon, UndoIcon, PlusIcon, MinusIcon } from '../components/Icons';
 import { PrintSheet, type PrintCheck } from '../workspace/PrintSheet';
 import { readTeenEdit, writeTeenEdit } from './editFlag';
-import { FeaturePanel, KIND_HINT, KIND_TITLE } from './FeaturePanel';
+import { FeaturePanel, KIND_HINT, KIND_TITLE, type PicksInfo } from './FeaturePanel';
+import { foundPicks, keepPicks, pickCount, togglePick, type Tapped } from '../model/partPicks';
+import { edgesOfFace, wholeEdge } from '../model/partRefs';
+import { partAt, PickOverlay, usePartTopo, watchTaps } from './PartPicker';
 import { SketchInteraction, type DimAsk, type Pick, type Tool } from './SketchInteraction';
 import { PREMADE_KINDS, PREMADE_LABELS, type PremadeKind } from '../model/premade';
 import { ShapeIcon } from '../workspace/ShapeIcons';
@@ -64,17 +72,15 @@ import { DoneSketches, doneSketchAt } from './DoneSketches';
 import {
   ArcIcon,
   CircleIcon,
-  CutIcon,
   DimIcon,
   ExportIcon,
-  ExtrudeIcon,
   FacePickIcon,
   FitIcon,
   FrontPlaneIcon,
+  ItemIcon,
   KeysIcon,
   LineIcon,
   RectIcon,
-  RevolveIcon,
   RightPlaneIcon,
   SelectIcon,
   SketchIcon,
@@ -153,9 +159,28 @@ const SKETCH_TOOLS: {
   { tool: 'shapes', label: 'Shapes', key: 'P', icon: <ShapeIcon kind="hexagon" size={26} /> },
 ];
 
+/** Features made from a sketch, and features that change the part, in toolbar order. */
+const SKETCH_FEATURES: { kind: SketchFeature['kind']; key: string }[] = [
+  { kind: 'extrude', key: 'E' },
+  { kind: 'cut', key: 'X' },
+  { kind: 'revolve', key: 'R' },
+];
+const EDIT_FEATURES: { kind: EditFeature['kind']; key: string }[] = [
+  { kind: 'fillet', key: 'B' },
+  { kind: 'chamfer', key: 'C' },
+  { kind: 'shell', key: 'L' },
+];
+const PICK_CHIP: Record<EditFeature['kind'], string> = {
+  fillet: 'Tap the edges to round',
+  chamfer: 'Tap the edges to cut at a slant',
+  shell: 'Tap the flat faces to open',
+};
+const NOTHING_HOVERED: { edges: number[]; faces: number[] } = { edges: [], faces: [] };
+
 const SHORTCUTS: [string, string][] = [
   ['S', 'New sketch'],
   ['E / X / R', 'Extrude / Cut / Revolve'],
+  ['B / C / L', 'Fillet / Chamfer / Shell'],
   ['V or Esc', 'Select (in a sketch)'],
   ['L / R / C / A', 'Line / Rectangle / Circle / Arc'],
   ['P', 'Shapes: triangle, square, rectangle, pentagon, hexagon, octagon'],
@@ -212,6 +237,8 @@ export default function TeenWorkspace({
   // shows the part as it was just before that sketch.
   const work = useMemo(() => {
     if (mode.kind !== 'feature') return tree;
+    // Nothing picked yet: there is nothing to build, so the part stays as it is.
+    if (mode.isNew && isEditFeature(mode.draft) && pickCount(mode.draft) === 0) return tree;
     return mode.isNew ? insertItem(tree, mode.draft) : replaceItem(tree, mode.draft);
   }, [tree, mode]);
   const shownTree = useMemo(() => {
@@ -221,7 +248,8 @@ export default function TeenWorkspace({
     }
     if (mode.kind === 'feature' && !mode.isNew) {
       const i = teenItems(work).findIndex((x) => x.id === mode.draft.id);
-      if (i >= rollbackOf(work)) return rolledBackTo(work, i + 1);
+      // Edges and faces are picked on the part as this step makes it, without later steps.
+      if (i >= rollbackOf(work) || isEditFeature(mode.draft)) return rolledBackTo(work, i + 1);
     }
     return work;
   }, [work, mode]);
@@ -247,6 +275,23 @@ export default function TeenWorkspace({
         : shownSketches(shownTree, new Set(failedIds.split('|').filter(Boolean))),
     [shownTree, failedIds, mode.kind],
   );
+
+  // Milestone 9: picking edges and faces for a fillet, chamfer or shell. They come from the
+  // part just before that step.
+  const editing = mode.kind === 'feature' && isEditFeature(mode.draft) ? mode.draft : null;
+  const editId = editing?.id ?? null;
+  const before = useMemo(() => {
+    if (!editId) return null;
+    const i = teenItems(tree).findIndex((x) => x.id === editId);
+    return i < 0 ? tree : rolledBackTo(tree, i);
+  }, [tree, editId]);
+  const topo = usePartTopo(client, before);
+  const found = useMemo(
+    () => (editing && topo.status === 'ready' ? foundPicks(editing, topo.topo, topo.sources) : []),
+    [editing, topo],
+  );
+  const pickedNow = [...new Set(found.flatMap((f) => (f.ok ? f.at : [])))];
+  const [hover, setHover] = useState(NOTHING_HOVERED);
 
   const live = useRef({ tree, mode, tool, unit, sketch, shapeKind, typedMm, doneSketches });
   live.current = { tree, mode, tool, unit, sketch, shapeKind, typedMm, doneSketches };
@@ -494,7 +539,31 @@ export default function TeenWorkspace({
 
   // --- Features ---------------------------------------------------------------------
 
-  const newFeature = (kind: TeenFeature['kind'], sketchId?: string) => {
+  /** A fillet, chamfer or shell: what it changes is picked next, on the part. */
+  const newEdit = (kind: EditFeature['kind']) => {
+    const t = editor.tree;
+    if (!hasSolid(t)) {
+      setMode({ kind: 'part' });
+      setNote(`${KIND_TITLE[kind]} changes a part, and there is none yet. Make an Extrude first.`);
+      return;
+    }
+    track(`new ${kind}`);
+    const base = { id: newId(), name: nextName(t, kind) };
+    const inch = unit === 'in';
+    const size = inch ? 3.175 : kind === 'shell' ? 2 : 3;
+    setMode({
+      kind: 'feature',
+      isNew: true,
+      draft:
+        kind === 'fillet'
+          ? { ...base, kind, edges: [], r: size }
+          : kind === 'chamfer'
+            ? { ...base, kind, edges: [], d: size }
+            : { ...base, kind, faces: [], t: size },
+    });
+  };
+
+  const newFeature = (kind: SketchFeature['kind'], sketchId?: string) => {
     const t = editor.tree;
     const sk = sketchId ? findSketch(t, sketchId) : defaultSketchFor(t);
     if (!sk) {
@@ -613,6 +682,98 @@ export default function TeenWorkspace({
     };
   }, [viewer, tapsSketches]);
 
+  const tapPart = (tap: Tapped) => {
+    const m = live.current.mode;
+    if (topo.status !== 'ready' || m.kind !== 'feature' || !isEditFeature(m.draft)) return;
+    const r = togglePick(m.draft, tap, topo.topo, topo.sources);
+    setNote(r.ok ? null : r.note);
+    if (!r.ok) return;
+    track(`pick ${'edge' in tap ? 'edge' : 'face'}`);
+    setWsMode({ ...m, draft: r.draft });
+  };
+  // A tap that came before the engine had the edges ready is kept, not lost.
+  const early = useRef<{ x: number; y: number; touch: boolean } | null>(null);
+  const picking = useRef<{
+    tap: (x: number, y: number, touch: boolean) => void;
+    hover: (at: { x: number; y: number } | null) => void;
+  } | null>(null);
+  picking.current = {
+    tap: (x, y, touch) => {
+      if (!viewer || !editing) return;
+      if (topo.status !== 'ready') {
+        early.current = { x, y, touch };
+        return;
+      }
+      const hit = partAt(viewer, topo.topo, x, y, touch, editing.kind !== 'shell');
+      if (hit) tapPart(hit);
+    },
+    hover: (at) => {
+      const hit =
+        at && viewer && editing && topo.status === 'ready'
+          ? partAt(viewer, topo.topo, at.x, at.y, false, editing.kind !== 'shell')
+          : null;
+      const next =
+        !hit || topo.status !== 'ready'
+          ? NOTHING_HOVERED
+          : 'edge' in hit
+            ? { edges: wholeEdge(topo.topo, hit.edge), faces: [] }
+            : editing?.kind === 'shell'
+              ? {
+                  edges: [],
+                  faces: topo.topo.faces[hit.face]?.surf.t === 'plane' ? [hit.face] : [],
+                }
+              : { edges: edgesOfFace(topo.topo, hit.face), faces: [] };
+      setHover((h) =>
+        h.edges.join() === next.edges.join() && h.faces.join() === next.faces.join() ? h : next,
+      );
+    },
+  };
+  useLayoutEffect(() => {
+    if (!viewer || !editId) return;
+    early.current = null;
+    const off = watchTaps(
+      viewer.canvas,
+      (x, y, touch) => picking.current?.tap(x, y, touch),
+      (at) => picking.current?.hover(at),
+    );
+    return () => {
+      off();
+      setHover(NOTHING_HOVERED);
+    };
+  }, [viewer, editId]);
+  useEffect(() => {
+    const e = early.current;
+    if (topo.status !== 'ready' || !e) return;
+    early.current = null;
+    picking.current?.tap(e.x, e.y, e.touch);
+  }, [topo]);
+
+  // If this step can't be built and the last good part was made from an older shape, show the
+  // part just before this step: edges must be picked on what is really there.
+  const viewSnap = useMemo(() => {
+    if (!editId || topo.status !== 'ready' || !before) return engine;
+    if (!engine.errors.some((e) => e.featureId === editId)) return engine;
+    const good = engine.goodTree;
+    const at = good ? teenItems(good).findIndex((x) => x.id === editId) : -1;
+    const goodBefore = good && (at < 0 ? good : rolledBackTo(good, at));
+    return goodBefore && samePart(goodBefore, before) ? engine : { ...engine, model: topo.model };
+  }, [engine, topo, before, editId]);
+
+  const picksInfo: PicksInfo | null = editing && {
+    status: topo.status === 'ready' || topo.status === 'failed' ? topo.status : 'loading',
+    lost: found.filter((f) => !f.ok).length,
+    note,
+    onClear: () => {
+      if (mode.kind !== 'feature') return;
+      setNote(null);
+      setWsMode({ ...mode, draft: keepPicks(editing, () => false) });
+    },
+    onDropLost: () => {
+      if (mode.kind !== 'feature') return;
+      setWsMode({ ...mode, draft: keepPicks(editing, (i) => found[i]?.ok === true) });
+    },
+  };
+
   // --- Keyboard -----------------------------------------------------------------------
 
   useEffect(() => {
@@ -672,6 +833,9 @@ export default function TeenWorkspace({
       else if (k === 'e') newFeature('extrude');
       else if (k === 'x') newFeature('cut');
       else if (k === 'r') newFeature('revolve');
+      else if (k === 'b') newEdit('fillet');
+      else if (k === 'c') newEdit('chamfer');
+      else if (k === 'l') newEdit('shell');
       else if (k === 'f' || k === '0') view('3d');
       else if (k === '1') view('top');
       else if (k === '2') view('front');
@@ -780,6 +944,7 @@ export default function TeenWorkspace({
           isNew={mode.isNew}
           unit={unit}
           error={featureError}
+          picks={picksInfo}
           onChange={(d) => setWsMode({ ...mode, draft: d })}
           onOk={okFeature}
           onCancel={() => setMode({ kind: 'part' })}
@@ -867,7 +1032,7 @@ export default function TeenWorkspace({
         <aside class="side-panel" data-testid="next-panel">
           <h2>Next step</h2>
           <p class="muted">What should {sk?.name ?? 'the sketch'} become?</p>
-          {(['extrude', 'cut', 'revolve'] as const).map((k) => (
+          {SKETCH_FEATURES.map(({ kind: k }) => (
             <button
               type="button"
               key={k}
@@ -875,7 +1040,7 @@ export default function TeenWorkspace({
               data-testid={`next-${k}`}
               onClick={() => newFeature(k, mode.sketchId)}
             >
-              {k === 'extrude' ? <ExtrudeIcon /> : k === 'cut' ? <CutIcon /> : <RevolveIcon />}
+              <ItemIcon kind={k} size={26} />
               <span>
                 <strong>{KIND_TITLE[k]}</strong>
                 <small>{KIND_HINT[k]}</small>
@@ -909,7 +1074,7 @@ export default function TeenWorkspace({
             // Fix 1: a finished sketch that nothing is made from yet: what it can become.
             <div class="make-btns" data-testid="item-make">
               <p class="muted">Or make it into:</p>
-              {(['extrude', 'cut', 'revolve'] as const).map((k) => (
+              {SKETCH_FEATURES.map(({ kind: k }) => (
                 <button
                   type="button"
                   key={k}
@@ -917,7 +1082,7 @@ export default function TeenWorkspace({
                   data-testid={`item-${k}`}
                   onClick={() => newFeature(k, it.id)}
                 >
-                  {k === 'extrude' ? <ExtrudeIcon /> : k === 'cut' ? <CutIcon /> : <RevolveIcon />}
+                  <ItemIcon kind={k} size={26} />
                   <span>
                     <strong>{KIND_TITLE[k]}</strong>
                     <small>{KIND_HINT[k]}</small>
@@ -1237,17 +1402,33 @@ export default function TeenWorkspace({
               <span>Sketch</span>
               <small>draw on a plane</small>
             </button>
-            {(['extrude', 'cut', 'revolve'] as const).map((k) => (
+            {SKETCH_FEATURES.map(({ kind: k, key }) => (
               <button
                 type="button"
                 key={k}
                 class="tool wide"
-                title={`${KIND_TITLE[k]} (${k === 'extrude' ? 'E' : k === 'cut' ? 'X' : 'R'})`}
+                title={`${KIND_TITLE[k]} (${key})`}
                 data-testid={`tool-${k}`}
                 aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === k}
                 onClick={() => newFeature(k)}
               >
-                {k === 'extrude' ? <ExtrudeIcon /> : k === 'cut' ? <CutIcon /> : <RevolveIcon />}
+                <ItemIcon kind={k} size={26} />
+                <span>{KIND_TITLE[k]}</span>
+                <small>{KIND_HINT[k]}</small>
+              </button>
+            ))}
+            <span class="tool-sep" />
+            {EDIT_FEATURES.map(({ kind: k, key }) => (
+              <button
+                type="button"
+                key={k}
+                class="tool wide"
+                title={`${KIND_TITLE[k]} (${key})`}
+                data-testid={`tool-${k}`}
+                aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === k}
+                onClick={() => newEdit(k)}
+              >
+                <ItemIcon kind={k} size={26} />
                 <span>{KIND_TITLE[k]}</span>
                 <small>{KIND_HINT[k]}</small>
               </button>
@@ -1293,7 +1474,7 @@ export default function TeenWorkspace({
 
         <div class="tw-stage">
           <ModelView
-            snapshot={engine}
+            snapshot={viewSnap}
             unit={unit}
             onRetry={() => client.retry()}
             onViewer={setViewer}
@@ -1320,6 +1501,15 @@ export default function TeenWorkspace({
           )}
           {viewer && doneSketches.length > 0 && (
             <DoneSketches viewer={viewer} sketches={doneSketches} activeId={activeId} />
+          )}
+          {viewer && editing && topo.status === 'ready' && (
+            <PickOverlay
+              viewer={viewer}
+              topo={topo.topo}
+              edges={editing.kind === 'shell' ? [] : pickedNow}
+              faces={editing.kind === 'shell' ? pickedNow : []}
+              hover={hover}
+            />
           )}
           {viewer && mode.kind === 'pick' && !mode.face && (
             <PlanesOverlay viewer={viewer} unit={unit} />
@@ -1444,8 +1634,10 @@ export default function TeenWorkspace({
             </p>
           )}
           {isFeatureMode(mode) && (
-            <p class="where-chip">
-              {KIND_TITLE[mode.draft.kind]}: {KIND_HINT[mode.draft.kind]}
+            <p class={`where-chip ${editing ? 'face' : ''}`} data-testid="feature-chip">
+              {editing
+                ? PICK_CHIP[editing.kind]
+                : `${KIND_TITLE[mode.draft.kind]}: ${KIND_HINT[mode.draft.kind]}`}
             </p>
           )}
         </div>
@@ -1501,6 +1693,10 @@ export default function TeenWorkspace({
     </main>
   );
 }
+
+/** Are these two built from the same shapes and steps? */
+const samePart = (a: FeatureTree, b: FeatureTree): boolean =>
+  JSON.stringify([a.features, activeItems(a)]) === JSON.stringify([b.features, activeItems(b)]);
 
 function isFeatureMode(m: WsMode): m is { kind: 'feature'; draft: TeenFeature; isNew: boolean } {
   return m.kind === 'feature';
