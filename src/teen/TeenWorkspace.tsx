@@ -742,7 +742,7 @@ export default function TeenWorkspace({
       },
     });
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (placing?.kind !== 'circular' || recentre.current !== placing.id) return;
     if (topo.status !== 'ready' || mode.kind !== 'feature') return;
     recentre.current = null;
@@ -968,7 +968,9 @@ export default function TeenWorkspace({
       setHover(NOTHING_HOVERED);
     };
   }, [viewer, editId]);
-  useEffect(() => {
+  // At once (not in a later useEffect): one that is still waiting runs at the start of the next
+  // render, with the step as it was before, and would undo a size typed in between.
+  useLayoutEffect(() => {
     const e = early.current;
     if (topo.status !== 'ready' || !e) return;
     early.current = null;

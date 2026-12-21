@@ -114,7 +114,10 @@ test('text is copied by a pattern, and never reads backwards in a mirror', async
     'true',
   );
   await page.getByRole('button', { name: 'Whole part' }).click();
-  await expect(page.getByTestId('feature-error')).toContainText('would read backwards');
+  // The engine first finishes the mirror with letters that it is building.
+  await expect(page.getByTestId('feature-error')).toContainText('would read backwards', {
+    timeout: 60_000,
+  });
   await page.getByTestId('feature-cancel').click();
   await expectVolume(page, BLOCK + 2 * one);
 });
@@ -125,6 +128,7 @@ test('small letters get a print warning that leads to the text', async ({ page }
   await tapPart(page, 20, 15, 10);
   await page.getByTestId('text-size').fill('4');
   await page.getByTestId('feature-ok').click();
+  expect(await text(page)).toMatchObject({ size: 4 });
   await page.getByRole('button', { name: 'Check', exact: true }).click();
   await expect(page.getByTestId('check-panel')).toContainText('A wall is very thin', {
     timeout: 60_000,
@@ -164,5 +168,31 @@ test('the Text tool is in reach on a tablet, beside the others', async ({ page }
       [...e.querySelectorAll('span, small')].some((x) => x.scrollWidth > x.clientWidth + 1),
     );
     expect(cut).toBe(false);
+  }
+});
+
+test('a size typed while the engine still looks for the tapped face is kept', async ({ page }) => {
+  await newBlock(page);
+  const at = await screenPoint(page, 20, 15, 10);
+  for (let round = 0; round < 6; round++) {
+    await page.getByTestId('tool-text').click();
+    await expect(page.getByTestId('text-size')).toBeVisible();
+    await page.mouse.click(at.x, at.y);
+    // Keep typing, faster than the screen repaints, until the tap has found its face.
+    const typed = await page.evaluate(async () => {
+      const get = (id: string) => document.querySelector(`[data-testid="${id}"]`)!;
+      const box = get('text-size') as HTMLInputElement;
+      let v = Number(box.value); // the tap may be done already
+      while ((get('feature-ok') as HTMLButtonElement).disabled) {
+        v = v >= 8 ? 4 : Math.round(v * 100 + 1) / 100;
+        box.value = String(v);
+        box.dispatchEvent(new InputEvent('input', { bubbles: true }));
+        await new Promise((next) => setTimeout(next, 3));
+      }
+      return v;
+    });
+    await page.getByTestId('feature-ok').click();
+    expect((await text(page)).size).toBe(typed);
+    await page.keyboard.press('Control+z');
   }
 });

@@ -79,9 +79,18 @@ test('the sketch is open: "Edit Sketch 1" goes there', async ({ page }) => {
   await page.getByTestId(`tree-${sk.id}`).click();
   await page.getByTestId('edit-sketch').click();
   // Rub out one side.
-  const p = await page.evaluate(() => window.__cadabraTeen!.sketchPoint(20, 30));
-  await page.mouse.click(p!.x, p!.y);
-  await page.keyboard.press('Delete');
+  await expect(async () => {
+    // The view may still be turning to the sketch.
+    const p = await page.evaluate(() => window.__cadabraTeen!.sketchPoint(20, 30));
+    await page.mouse.click(p!.x, p!.y);
+    await expect(page.getByTestId('delete-entity')).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await page.getByTestId('delete-entity').click(); // (the keys belong to the size box now)
+  await expect
+    .poll(
+      async () => ((await items(page))[0] as unknown as { entities: unknown[] }).entities.length,
+    )
+    .toBe(3);
   await page.getByTestId('finish-sketch').click();
   const banner = page.getByTestId('fail-banner');
   await expect(banner).toContainText("Extrude 1 can't be built");
