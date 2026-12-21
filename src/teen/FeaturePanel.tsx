@@ -24,6 +24,7 @@ import {
 } from './CopyFields';
 import { AngleField, Choice, LengthField } from './fields';
 import { entityName } from './sizes';
+import { TextFields } from './TextFields';
 
 export const KIND_TITLE: Record<TeenFeature['kind'], string> = {
   extrude: 'Extrude',
@@ -33,6 +34,7 @@ export const KIND_TITLE: Record<TeenFeature['kind'], string> = {
   chamfer: 'Chamfer',
   shell: 'Shell',
   hole: 'Hole',
+  text: 'Text',
   pattern: 'Pattern',
   circular: 'Circular pattern',
   mirror: 'Mirror',
@@ -45,6 +47,7 @@ export const KIND_HINT: Record<TeenFeature['kind'], string> = {
   chamfer: 'cut the edge at a slant',
   shell: 'hollow it out',
   hole: 'for a screw or a peg',
+  text: 'raised or cut in',
   pattern: 'repeat in a line or a grid',
   circular: 'repeat around a circle',
   mirror: 'a flipped copy',
@@ -75,7 +78,7 @@ interface Props {
   error: string | null;
   /** Only for a fillet, chamfer or shell. */
   picks?: PicksInfo | null;
-  /** Only for a hole, a pattern or a mirror. */
+  /** Only for a hole, text, a pattern or a mirror. */
   place: PlaceInfo;
   /** Nothing is picked yet that it can't do without. */
   empty: boolean;
@@ -335,6 +338,9 @@ export function FeaturePanel({
       {isEditFeature(draft) && edit(draft)}
       {draft.kind === 'hole' && (
         <HoleFields d={draft} unit={unit} place={place} onChange={onChange} />
+      )}
+      {draft.kind === 'text' && (
+        <TextFields d={draft} unit={unit} place={place} onChange={onChange} />
       )}
       {draft.kind === 'pattern' && (
         <PatternFields d={draft} unit={unit} place={place} onChange={onChange} />

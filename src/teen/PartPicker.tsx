@@ -8,8 +8,8 @@ import type { FeatureTree } from '../model/featureTree';
 import type { Tapped } from '../model/partPicks';
 import { faceOfTriangle, faceTriangles, rayMesh, type PartTopo } from '../model/partRefs';
 import { sourceSurfaces, type SourceSurface } from '../model/partSources';
-import { dot, sub3 } from '../model/sketchGeom';
-import type { V3 } from '../model/teenTypes';
+import { add3, dot, scale3, sub3, toPlane } from '../model/sketchGeom';
+import type { P2, SketchPlane, V3 } from '../model/teenTypes';
 import type { Viewer } from '../view/Viewer';
 import { pathOf, useViewerFrame } from './SketchOverlay';
 
@@ -117,6 +117,23 @@ export function faceAt(
   return { face, p: [o.x + hit.t * d.x, o.y + hit.t * d.y, o.z + hit.t * d.z] };
 }
 
+/** The point of a plane under a page point, as the plane measures it. Null: seen edge-on, or
+ * the plane is behind the eye there. */
+export function onPlaneAt(
+  viewer: Viewer,
+  pl: SketchPlane,
+  clientX: number,
+  clientY: number,
+): P2 | null {
+  const { origin: o, dir: d } = viewer.rayFromClient(clientX, clientY);
+  const eye: V3 = [o.x, o.y, o.z];
+  const dir: V3 = [d.x, d.y, d.z];
+  const slope = dot(dir, pl.n);
+  if (Math.abs(slope) < 0.02) return null;
+  const t = dot(sub3(pl.o, eye), pl.n) / slope;
+  return t > 0 ? toPlane(pl, add3(eye, scale3(dir, t))) : null;
+}
+
 function inSight(topo: PartTopo, eye: V3, p: V3): boolean {
   const dir = sub3(p, eye);
   const hit = rayMesh(topo.mesh, eye, dir);
@@ -177,11 +194,14 @@ export function PickOverlay({
   edges,
   faces,
   hover,
+  outline = false,
 }: {
   viewer: Viewer;
   topo: PartTopo;
   edges: number[];
   faces: number[];
+  /** Picked faces only get a line around them (so letters on them stay clear). */
+  outline?: boolean;
   hover: { edges: number[]; faces: number[] };
 }) {
   useViewerFrame(viewer);
@@ -216,7 +236,7 @@ export function PickOverlay({
   };
   const face = (f: number, cls: string) => (
     <g key={`${cls}${f}`} class={`${cls} ${facesUs(f) ? '' : 'back'}`}>
-      {facesUs(f) && <path class="fill" d={fill(f)} />}
+      {facesUs(f) && !(outline && cls === 'picked-face') && <path class="fill" d={fill(f)} />}
       {topo.edges.map((e, i) => (e.f.includes(f) ? <path key={i} d={line(i)} /> : null))}
     </g>
   );

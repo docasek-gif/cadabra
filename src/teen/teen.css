@@ -1279,3 +1279,20 @@
 .side-panel {
   scroll-padding-bottom: 84px;
 }
+
+/* Milestone 9c: the Text tool sits at the end of the tool row. */
+.tw-toolrow {
+  display: flex;
+  border-bottom: 1px solid var(--tw-line);
+  flex: none;
+}
+.tw-toolrow .tw-tools {
+  flex: 1 1 0;
+  min-width: 0;
+  border-bottom: 0;
+}
+.tw-toolrow .tw-words {
+  flex: 0 0 auto;
+  padding-left: 9px;
+  border-left: 1px solid var(--tw-line);
+}

@@ -1,5 +1,5 @@
 // Cadabra Teen's workspace: sketches with typed sizes, and ordered features (extrude, cut,
-// revolve, hole, fillet, chamfer, shell, patterns, mirror) in an editable feature tree with a
+// revolve, hole, fillet, chamfer, shell, 3D text, patterns, mirror) in an editable feature tree with a
 // rollback bar. Like the kid workspace, every change goes through the ProjectEditor (undo, autosave, crash recovery), and the engine
 // keeps showing the last model that built.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -50,6 +50,7 @@ import {
   type SketchPlane,
   type TeenFeature,
   type TeenItem,
+  type TextItem,
   type V3,
 } from '../model/teenTypes';
 import type { EditorSnapshot, ProjectEditor } from '../project/editor';
@@ -74,11 +75,13 @@ import {
   NOT_ROUND_NOTE,
   startGap,
   tapHole,
+  tapText,
+  textAt,
 } from '../model/placing';
 import { findFace } from '../model/partRefs';
 import { nothingPicked, type PlaceInfo } from './CopyFields';
 import { PlaceOverlay } from './PlaceOverlay';
-import { faceAt, partAt, PickOverlay, usePartTopo, watchTaps } from './PartPicker';
+import { faceAt, onPlaneAt, partAt, PickOverlay, usePartTopo, watchTaps } from './PartPicker';
 import { SketchInteraction, type DimAsk, type Pick, type Tool } from './SketchInteraction';
 import { PREMADE_KINDS, PREMADE_LABELS, type PremadeKind } from '../model/premade';
 import { ShapeIcon } from '../workspace/ShapeIcons';
@@ -195,9 +198,9 @@ const COPY_FEATURES: { kind: CopyKind; key: string; label: string }[] = [
   { kind: 'mirror', key: 'M', label: 'Mirror' },
 ];
 /** Features placed by tapping a face of the part (the face stays as it is). */
-type PlacedFeature = HoleItem | CircularItem | MirrorItem;
+type PlacedFeature = HoleItem | TextItem | CircularItem | MirrorItem;
 const isPlaced = (f: TeenFeature): f is PlacedFeature =>
-  f.kind === 'hole' || f.kind === 'circular' || f.kind === 'mirror';
+  f.kind === 'hole' || f.kind === 'text' || f.kind === 'circular' || f.kind === 'mirror';
 const PICK_CHIP: Record<EditFeature['kind'], string> = {
   fillet: 'Tap the edges to round',
   chamfer: 'Tap the edges to cut at a slant',
@@ -208,14 +211,14 @@ const NOTHING_HOVERED: { edges: number[]; faces: number[] } = { edges: [], faces
 const SHORTCUTS: [string, string][] = [
   ['S', 'New sketch'],
   ['E / X / R', 'Extrude / Cut / Revolve'],
-  ['H', 'Hole'],
+  ['H / T', 'Hole / Text'],
   ['B / C / L', 'Fillet / Chamfer / Shell'],
   ['P / O / M', 'Pattern / Circular pattern / Mirror'],
   ['V or Esc', 'Select (in a sketch)'],
   ['L / R / C / A', 'Line / Rectangle / Circle / Arc'],
   ['P (in a sketch)', 'Shapes: triangle, square, rectangle, pentagon, hexagon, octagon'],
   ['D', 'Dimension: set a size'],
-  ['T', 'Trim: cut off extra'],
+  ['T (in a sketch)', 'Trim: cut off extra'],
   ['Enter', 'Finish sketch'],
   ['Delete', 'Delete what is picked'],
   ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'],
@@ -336,6 +339,14 @@ export default function TeenWorkspace({
         : null,
     [placing, topo],
   );
+  /** Where the text goes: the face it is on, or a plane. */
+  const textOn = useMemo(() => {
+    const on = placing?.kind === 'text' ? placing.on : undefined;
+    if (!on) return null;
+    if ('base' in on) return { face: null, plane: BASE_PLANES[on.base] };
+    return topo.status === 'ready' ? holeFace(on, topo.topo, topo.sources) : null;
+  }, [placing, topo]);
+  const placeFace = holeAt?.face ?? textOn?.face ?? null;
   const mirrorFace = useMemo(() => {
     if (placing?.kind !== 'mirror' || !('face' in placing.plane) || topo.status !== 'ready')
       return null;
@@ -695,8 +706,38 @@ export default function TeenWorkspace({
             }
           : kind === 'circular'
             ? { ...base, kind, of, axis: { o: mid, x: [0, 0, 1] }, n: 4, angle: 360 }
-            : { ...base, kind, of, plane: { base: 'right' }, whole: true };
+            : {
+                ...base,
+                kind,
+                of,
+                plane: { base: 'right' },
+                // A flipped copy of a part with text on it would read backwards.
+                ...(activeItems(t).some((x) => x.kind === 'text' && !x.suppressed)
+                  ? {}
+                  : { whole: true }),
+              };
     setMode({ kind: 'feature', isNew: true, draft });
+  };
+  /** 3D text: on a face that is tapped next, or, with no part yet, on the Top plane. */
+  const newText = () => {
+    const t = editor.tree;
+    track('new text');
+    const inch = unit === 'in';
+    setMode({
+      kind: 'feature',
+      isNew: true,
+      draft: {
+        id: newId(),
+        kind: 'text',
+        name: nextName(t, 'text'),
+        text: 'Hello',
+        size: inch ? 9.525 : 10,
+        depth: inch ? 1.5875 : 1.5,
+        ...(hasSolid(t) ? {} : { on: { base: 'top' } }),
+        x: 0,
+        y: 0,
+      },
+    });
   };
   useEffect(() => {
     if (placing?.kind !== 'circular' || recentre.current !== placing.id) return;
@@ -818,10 +859,26 @@ export default function TeenWorkspace({
   };
   const tapPlace = (x: number, y: number) => {
     const m = live.current.mode;
-    if (!viewer || topo.status !== 'ready' || m.kind !== 'feature' || !isPlaced(m.draft)) return;
-    const hit = faceAt(viewer, topo.topo, x, y);
-    if (!hit) return;
+    if (!viewer || m.kind !== 'feature' || !isPlaced(m.draft)) return;
     const d = m.draft;
+    const hit = topo.status === 'ready' ? faceAt(viewer, topo.topo, x, y) : null;
+    if (d.kind === 'text' && !hit && d.on && 'base' in d.on) {
+      // Beside the part: somewhere else on the plane it is on.
+      const p = onPlaneAt(viewer, BASE_PLANES[d.on.base], x, y);
+      if (!p) return;
+      setNote(null);
+      setWsMode({ ...m, draft: { ...d, ...textAt(p, unit === 'in' ? 3.175 : 1) } });
+      return;
+    }
+    if (!hit || topo.status !== 'ready') return;
+    if (d.kind === 'text') {
+      const r = tapText(d, hit.face, hit.p, topo.topo, topo.sources, unit === 'in' ? 3.175 : 1);
+      setNote(r.ok ? null : r.note);
+      if (!r.ok) return;
+      track('place text');
+      setWsMode({ ...m, draft: r.draft });
+      return;
+    }
     if (d.kind === 'hole') {
       const r = tapHole(d, hit.face, hit.p, topo.topo, topo.sources, unit === 'in' ? 3.175 : 1);
       setNote(r.ok ? null : r.note);
@@ -851,7 +908,8 @@ export default function TeenWorkspace({
     const surf = topo.topo.faces[face]?.surf.t;
     if (placing.kind === 'circular')
       return surf === 'tube' ? { edges: edgesOfFace(topo.topo, face), faces: [] } : NOTHING_HOVERED;
-    const wanted = placing.kind === 'hole' || wantsFace || 'face' in placing.plane;
+    const wanted =
+      placing.kind === 'hole' || placing.kind === 'text' || wantsFace || 'face' in placing.plane;
     return wanted && surf === 'plane' ? { edges: [], faces: [face] } : NOTHING_HOVERED;
   };
   // A tap that came before the engine had the edges ready is kept, not lost.
@@ -863,11 +921,11 @@ export default function TeenWorkspace({
   picking.current = {
     tap: (x, y, touch) => {
       if (!viewer || !(editing || placing)) return;
-      if (topo.status !== 'ready') {
+      if (topo.status !== 'ready' && (editing || topo.status !== 'failed')) {
         early.current = { x, y, touch };
         return;
       }
-      if (!editing) return tapPlace(x, y);
+      if (!editing || topo.status !== 'ready') return tapPlace(x, y);
       const hit = partAt(viewer, topo.topo, x, y, touch, editing.kind !== 'shell');
       if (hit) tapPart(hit);
     },
@@ -942,7 +1000,7 @@ export default function TeenWorkspace({
 
   const placeInfo: PlaceInfo = {
     status:
-      !placing || topo.status === 'ready'
+      !placing || topo.status === 'ready' || (before && !hasSolid(before))
         ? 'ready'
         : topo.status === 'failed'
           ? 'failed'
@@ -1027,6 +1085,7 @@ export default function TeenWorkspace({
       else if (k === 'c') newEdit('chamfer');
       else if (k === 'l') newEdit('shell');
       else if (k === 'h') newOnPart('hole');
+      else if (k === 't') newText();
       else if (k === 'p') newOnPart('pattern');
       else if (k === 'o') newOnPart('circular');
       else if (k === 'm') newOnPart('mirror');
@@ -1437,11 +1496,15 @@ export default function TeenWorkspace({
       ? placing.at.length === 0
         ? 'Tap a flat face where the hole goes'
         : 'Tap the face for one more hole'
-      : wantsFace
-        ? 'Tap a flat face to mirror across'
-        : placing?.kind === 'circular' && !placing.axis.s?.length
-          ? 'Tap a round side to turn around it'
-          : null;
+      : placing?.kind === 'text'
+        ? placing.on
+          ? 'Tap somewhere else to move the text'
+          : 'Tap a flat face where the text goes'
+        : wantsFace
+          ? 'Tap a flat face to mirror across'
+          : placing?.kind === 'circular' && !placing.axis.s?.length
+            ? 'Tap a round side to turn around it'
+            : null;
 
   const saveText =
     ed.saveStatus === 'failed'
@@ -1561,136 +1624,154 @@ export default function TeenWorkspace({
         </span>
       </nav>
 
-      <div class="tw-tools" role="toolbar" aria-label="Tools">
-        {mode.kind === 'sketch' ? (
-          <>
-            {SKETCH_TOOLS.map((t) => (
+      <div class="tw-toolrow">
+        <div class="tw-tools" role="toolbar" aria-label="Tools">
+          {mode.kind === 'sketch' ? (
+            <>
+              {SKETCH_TOOLS.map((t) => (
+                <button
+                  type="button"
+                  key={t.tool}
+                  class="tool"
+                  aria-pressed={tool === t.tool}
+                  title={`${t.label} (${t.key})`}
+                  data-testid={`tool-${t.tool}`}
+                  onClick={() => chooseTool(t.tool)}
+                >
+                  {t.icon}
+                  <span>{t.label}</span>
+                </button>
+              ))}
+              <span class="tool-sep" />
               <button
                 type="button"
-                key={t.tool}
                 class="tool"
-                aria-pressed={tool === t.tool}
-                title={`${t.label} (${t.key})`}
-                data-testid={`tool-${t.tool}`}
-                onClick={() => chooseTool(t.tool)}
+                aria-pressed={tool === 'dim'}
+                title="Dimension (D)"
+                data-testid="tool-dim"
+                onClick={() => chooseTool('dim')}
               >
-                {t.icon}
-                <span>{t.label}</span>
+                <DimIcon />
+                <span>Dimension</span>
+                <small>set a size</small>
               </button>
-            ))}
-            <span class="tool-sep" />
-            <button
-              type="button"
-              class="tool"
-              aria-pressed={tool === 'dim'}
-              title="Dimension (D)"
-              data-testid="tool-dim"
-              onClick={() => chooseTool('dim')}
-            >
-              <DimIcon />
-              <span>Dimension</span>
-              <small>set a size</small>
-            </button>
-            <button
-              type="button"
-              class="tool"
-              aria-pressed={tool === 'trim'}
-              title="Trim (T)"
-              data-testid="tool-trim"
-              onClick={() => chooseTool('trim')}
-            >
-              <TrimIcon />
-              <span>Trim</span>
-              <small>cut off extra</small>
-            </button>
-            <button
-              type="button"
-              class="finish-btn"
-              data-testid="finish-sketch"
-              onClick={finishSketch}
-            >
-              Finish sketch
-            </button>
-          </>
-        ) : (
-          <>
+              <button
+                type="button"
+                class="tool"
+                aria-pressed={tool === 'trim'}
+                title="Trim (T)"
+                data-testid="tool-trim"
+                onClick={() => chooseTool('trim')}
+              >
+                <TrimIcon />
+                <span>Trim</span>
+                <small>cut off extra</small>
+              </button>
+              <button
+                type="button"
+                class="finish-btn"
+                data-testid="finish-sketch"
+                onClick={finishSketch}
+              >
+                Finish sketch
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                class="tool wide"
+                title="New sketch (S)"
+                data-testid="tool-sketch"
+                aria-pressed={mode.kind === 'pick'}
+                onClick={() => setMode({ kind: 'pick' })}
+              >
+                <SketchIcon />
+                <span>Sketch</span>
+                <small>draw on a plane</small>
+              </button>
+              {SKETCH_FEATURES.map(({ kind: k, key }) => (
+                <button
+                  type="button"
+                  key={k}
+                  class="tool wide"
+                  title={`${KIND_TITLE[k]} (${key})`}
+                  data-testid={`tool-${k}`}
+                  aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === k}
+                  onClick={() => newFeature(k)}
+                >
+                  <ItemIcon kind={k} size={26} />
+                  <span>{KIND_TITLE[k]}</span>
+                  <small>{KIND_HINT[k]}</small>
+                </button>
+              ))}
+              <span class="tool-sep" />
+              <button
+                type="button"
+                class="tool wide"
+                title="Hole (H)"
+                data-testid="tool-hole"
+                aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === 'hole'}
+                onClick={() => newOnPart('hole')}
+              >
+                <ItemIcon kind="hole" size={26} />
+                <span>Hole</span>
+                <small>{KIND_HINT.hole}</small>
+              </button>
+              {EDIT_FEATURES.map(({ kind: k, key }) => (
+                <button
+                  type="button"
+                  key={k}
+                  class="tool wide"
+                  title={`${KIND_TITLE[k]} (${key})`}
+                  data-testid={`tool-${k}`}
+                  aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === k}
+                  onClick={() => newEdit(k)}
+                >
+                  <ItemIcon kind={k} size={26} />
+                  <span>{KIND_TITLE[k]}</span>
+                  <small>{KIND_HINT[k]}</small>
+                </button>
+              ))}
+              <span class="tool-sep" />
+              {COPY_FEATURES.map(({ kind: k, key, label }) => (
+                <button
+                  type="button"
+                  key={k}
+                  class="tool wide"
+                  title={`${KIND_TITLE[k]} (${key})`}
+                  data-testid={`tool-${k}`}
+                  aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === k}
+                  onClick={() => newOnPart(k)}
+                >
+                  <ItemIcon kind={k} size={26} />
+                  <span>{label}</span>
+                  <small>{KIND_HINT[k]}</small>
+                </button>
+              ))}
+              {mode.kind === 'check' && (
+                <button type="button" class="finish-btn blue" onClick={() => setPrintOpen(true)}>
+                  <ExportIcon /> Export
+                </button>
+              )}
+            </>
+          )}
+        </div>
+        {mode.kind !== 'sketch' && (
+          <div class="tw-tools tw-words" role="toolbar" aria-label="Lettering">
             <button
               type="button"
               class="tool wide"
-              title="New sketch (S)"
-              data-testid="tool-sketch"
-              aria-pressed={mode.kind === 'pick'}
-              onClick={() => setMode({ kind: 'pick' })}
+              title="Text (T)"
+              data-testid="tool-text"
+              aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === 'text'}
+              onClick={newText}
             >
-              <SketchIcon />
-              <span>Sketch</span>
-              <small>draw on a plane</small>
+              <ItemIcon kind="text" size={26} />
+              <span>Text</span>
+              <small>{KIND_HINT.text}</small>
             </button>
-            {SKETCH_FEATURES.map(({ kind: k, key }) => (
-              <button
-                type="button"
-                key={k}
-                class="tool wide"
-                title={`${KIND_TITLE[k]} (${key})`}
-                data-testid={`tool-${k}`}
-                aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === k}
-                onClick={() => newFeature(k)}
-              >
-                <ItemIcon kind={k} size={26} />
-                <span>{KIND_TITLE[k]}</span>
-                <small>{KIND_HINT[k]}</small>
-              </button>
-            ))}
-            <span class="tool-sep" />
-            <button
-              type="button"
-              class="tool wide"
-              title="Hole (H)"
-              data-testid="tool-hole"
-              aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === 'hole'}
-              onClick={() => newOnPart('hole')}
-            >
-              <ItemIcon kind="hole" size={26} />
-              <span>Hole</span>
-              <small>{KIND_HINT.hole}</small>
-            </button>
-            {EDIT_FEATURES.map(({ kind: k, key }) => (
-              <button
-                type="button"
-                key={k}
-                class="tool wide"
-                title={`${KIND_TITLE[k]} (${key})`}
-                data-testid={`tool-${k}`}
-                aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === k}
-                onClick={() => newEdit(k)}
-              >
-                <ItemIcon kind={k} size={26} />
-                <span>{KIND_TITLE[k]}</span>
-                <small>{KIND_HINT[k]}</small>
-              </button>
-            ))}
-            <span class="tool-sep" />
-            {COPY_FEATURES.map(({ kind: k, key, label }) => (
-              <button
-                type="button"
-                key={k}
-                class="tool wide"
-                title={`${KIND_TITLE[k]} (${key})`}
-                data-testid={`tool-${k}`}
-                aria-pressed={mode.kind === 'feature' && mode.isNew && mode.draft.kind === k}
-                onClick={() => newOnPart(k)}
-              >
-                <ItemIcon kind={k} size={26} />
-                <span>{label}</span>
-                <small>{KIND_HINT[k]}</small>
-              </button>
-            ))}
-            {mode.kind === 'check' && (
-              <button type="button" class="finish-btn blue" onClick={() => setPrintOpen(true)}>
-                <ExportIcon /> Export
-              </button>
-            )}
-          </>
+          </div>
         )}
       </div>
 
@@ -1748,19 +1829,30 @@ export default function TeenWorkspace({
               hover={hover}
             />
           )}
+          {viewer && placing?.kind === 'text' && topo.status !== 'ready' && (
+            <PlaceOverlay
+              viewer={viewer}
+              draft={placing}
+              plane={textOn?.plane ?? null}
+              spot={null}
+              bounds={null}
+              unit={unit}
+            />
+          )}
           {viewer && placing && topo.status === 'ready' && (
             <>
               <PickOverlay
                 viewer={viewer}
                 topo={topo.topo}
                 edges={[]}
-                faces={holeAt ? [holeAt.face] : mirrorFace !== null ? [mirrorFace] : []}
+                outline={placing.kind === 'text'}
+                faces={placeFace !== null ? [placeFace] : mirrorFace !== null ? [mirrorFace] : []}
                 hover={hover}
               />
               <PlaceOverlay
                 viewer={viewer}
                 draft={placing}
-                plane={holeAt?.plane ?? null}
+                plane={holeAt?.plane ?? textOn?.plane ?? null}
                 spot={spot}
                 bounds={topo.model.bounds}
                 unit={unit}

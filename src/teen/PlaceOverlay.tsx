@@ -3,7 +3,16 @@
 import type { Bounds } from '../engine/core';
 import { BASE_PLANES, dot, planeY, sub3, toWorld } from '../model/sketchGeom';
 import { holeRadius } from '../model/placing';
-import type { CircularItem, HoleItem, MirrorItem, P2, SketchPlane, V3 } from '../model/teenTypes';
+import { wordCorners, wordFrame } from '../model/teenText';
+import type {
+  CircularItem,
+  HoleItem,
+  MirrorItem,
+  P2,
+  SketchPlane,
+  TextItem,
+  V3,
+} from '../model/teenTypes';
 import { formatPlain } from '../model/units';
 import type { Unit } from '../state/settings';
 import type { Viewer } from '../view/Viewer';
@@ -18,8 +27,8 @@ export function PlaceOverlay({
   unit,
 }: {
   viewer: Viewer;
-  draft: HoleItem | CircularItem | MirrorItem;
-  /** The face the holes go into. */
+  draft: HoleItem | TextItem | CircularItem | MirrorItem;
+  /** The face the holes go into, or the text is on. */
   plane: SketchPlane | null;
   spot: string | null;
   bounds: Bounds | null;
@@ -29,6 +38,7 @@ export function PlaceOverlay({
   return (
     <svg class="sketch-overlay place-overlay" data-testid="place-overlay" aria-hidden="true">
       {draft.kind === 'hole' && plane && holes(viewer, draft, plane, spot, unit)}
+      {draft.kind === 'text' && plane && text(viewer, draft, plane, unit)}
       {draft.kind === 'circular' && bounds && axis(viewer, draft, bounds)}
       {draft.kind === 'mirror' && 'base' in draft.plane && bounds && (
         <path
@@ -46,18 +56,9 @@ const corners = (b: Bounds): V3[] =>
     [b.min[1], b.max[1]].flatMap((y) => [b.min[2], b.max[2]].map((z): V3 => [x, y, z])),
   );
 
-function holes(viewer: Viewer, d: HoleItem, pl: SketchPlane, spot: string | null, unit: Unit) {
-  const on = projector(viewer, pl);
-  const ring = (c: P2, r: number) =>
-    pathOf(
-      Array.from({ length: 49 }, (_, i) => {
-        const a = (i * Math.PI) / 24;
-        return on([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]);
-      }),
-    );
-  const s = d.at.find((q) => q.id === spot) ?? d.at[0];
-  const cross = Math.max(2, d.d / 2);
-  const text = (p: P2, v: number) => {
+/** The orange cross distances are measured from, and the way from it to `to`. */
+function fromCross(on: ReturnType<typeof projector>, r: number, to: P2 | null, unit: Unit) {
+  const number = (p: P2, v: number) => {
     const at = on(p);
     return (
       at &&
@@ -70,15 +71,47 @@ function holes(viewer: Viewer, d: HoleItem, pl: SketchPlane, spot: string | null
   };
   return (
     <>
-      <path d={pathOf([on([-cross, 0]), on([cross, 0])])} data-testid="hole-origin" />
-      <path d={pathOf([on([0, -cross]), on([0, cross])])} />
-      {s && (
+      <path d={pathOf([on([-r, 0]), on([r, 0])])} data-testid="hole-origin" />
+      <path d={pathOf([on([0, -r]), on([0, r])])} />
+      {to && (
         <>
-          <path class="measure" d={pathOf([on([0, 0]), on([s.x, 0]), on([s.x, s.y])])} />
-          {text([s.x / 2, 0], s.x)}
-          {text([s.x, s.y / 2], s.y)}
+          <path class="measure" d={pathOf([on([0, 0]), on([to[0], 0]), on(to)])} />
+          {number([to[0] / 2, 0], to[0])}
+          {number([to[0], to[1] / 2], to[1])}
         </>
       )}
+    </>
+  );
+}
+
+/** The box around the word, with a thicker line under it. */
+function text(viewer: Viewer, d: TextItem, pl: SketchPlane, unit: Unit) {
+  const box = wordCorners(d, wordFrame(d, pl)).map(([x, y, z]) => {
+    const s = viewer.project({ x, y, z });
+    return s.behind ? null : s;
+  });
+  return (
+    <>
+      {fromCross(projector(viewer, pl), Math.max(2, d.size / 5), [d.x, d.y], unit)}
+      <path class="spot" d={pathOf([...box, box[0]!])} data-testid="text-box" />
+      <path class="spot active" d={pathOf(box.slice(0, 2))} />
+    </>
+  );
+}
+
+function holes(viewer: Viewer, d: HoleItem, pl: SketchPlane, spot: string | null, unit: Unit) {
+  const on = projector(viewer, pl);
+  const ring = (c: P2, r: number) =>
+    pathOf(
+      Array.from({ length: 49 }, (_, i) => {
+        const a = (i * Math.PI) / 24;
+        return on([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]);
+      }),
+    );
+  const s = d.at.find((q) => q.id === spot) ?? d.at[0];
+  return (
+    <>
+      {fromCross(on, Math.max(2, d.d / 2), s ? [s.x, s.y] : null, unit)}
       {d.at.map((q, i) => {
         const at = on([q.x, q.y]);
         return (

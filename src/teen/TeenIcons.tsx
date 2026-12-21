@@ -134,6 +134,11 @@ export const HoleIcon = (p: P) => (
     <circle cx="12" cy="12" r="4.2" fill="currentColor" fill-opacity="0.18" />
   </Svg>
 );
+export const TextIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4.5 7V4.5h15V7M12 4.5v15M9 19.5h6" stroke-width="2.4" />
+  </Svg>
+);
 export const PatternIcon = (p: P) => (
   <Svg {...p}>
     <rect x="3.5" y="3.5" width="6.5" height="6.5" fill="currentColor" fill-opacity="0.35" />
@@ -202,6 +207,7 @@ export function ItemIcon({ kind, size = 20 }: { kind: string; size?: number }) {
   if (kind === 'chamfer') return <ChamferIcon size={size} />;
   if (kind === 'shell') return <ShellIcon size={size} />;
   if (kind === 'hole') return <HoleIcon size={size} />;
+  if (kind === 'text') return <TextIcon size={size} />;
   if (kind === 'pattern') return <PatternIcon size={size} />;
   if (kind === 'circular') return <CircularIcon size={size} />;
   if (kind === 'mirror') return <MirrorIcon size={size} />;

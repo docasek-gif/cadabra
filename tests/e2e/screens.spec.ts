@@ -1223,3 +1223,44 @@ test('M9b teen: a mirror across a face', async ({ page }) => {
   await m9Still(page);
   await page.screenshot(shot('m9b-mirror-face'));
 });
+
+// --- Milestone 9c: 3D text and fix-it hints -------------------------------------------------
+
+/** Letters take the kernel a second or two: wait until what is typed is what is shown. */
+async function m9cBuilt(page: F1Page) {
+  await m9Still(page);
+  await expect
+    .poll(() => page.evaluate(() => window.__cadabraTeen?.snapshot().status), { timeout: 30_000 })
+    .toBe('ready');
+  await page.waitForTimeout(400);
+}
+
+test('M9c teen: text on a face, raised', async ({ page }) => {
+  await f1Open(page, 'Name plate', m9bPlate());
+  await page.getByTestId('tool-text').click();
+  await expect(page.getByTestId('place-overlay')).toBeAttached();
+  await m9Still(page);
+  await page.screenshot(shot('m9c-text-start'));
+  await m9Tap(page, 1.75, 1, 0.5);
+  await page.getByTestId('text-word').fill('Cadabra');
+  await page.getByTestId('text-size').fill('0.5');
+  await expect(page.getByTestId('text-x')).toHaveValue('1.75');
+  await m9cBuilt(page);
+  await page.screenshot(shot('m9c-text-raised'));
+  await page.getByTestId('feature-ok').click();
+  await page.getByRole('button', { name: 'Top', exact: true }).click();
+  await m9Still(page);
+  await page.screenshot(shot('m9c-text-top-view'));
+});
+
+test('M9c teen: text cut into the front, and turned', async ({ page }) => {
+  await f1Open(page, 'Desk organizer', m9Block());
+  await page.getByTestId('tool-text').click();
+  await expect(page.getByTestId('place-overlay')).toBeAttached();
+  await m9Tap(page, 1.75, 0, 1.25);
+  await page.getByTestId('text-word').fill('Pens & 08');
+  await page.getByTestId('choice-cut').click();
+  await page.getByTestId('text-size').fill('0.5');
+  await m9cBuilt(page);
+  await page.screenshot(shot('m9c-text-cut'));
+});

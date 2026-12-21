@@ -45,7 +45,7 @@ interface Of<T> {
   onChange: (f: TeenFeature) => void;
 }
 
-function Notes({ place }: { place: PlaceInfo }) {
+export function Notes({ place }: { place: PlaceInfo }) {
   return (
     <>
       {place.status === 'failed' && (
@@ -489,4 +489,6 @@ export function MirrorFields({ d, place, onChange }: Omit<Of<MirrorItem>, 'unit'
 export const nothingPicked = (f: TeenFeature): boolean =>
   f.kind === 'hole'
     ? !f.face || f.at.length === 0
-    : isCopyFeature(f) && !(f.kind === 'mirror' && f.whole) && f.of.length === 0;
+    : f.kind === 'text'
+      ? !f.on
+      : isCopyFeature(f) && !(f.kind === 'mirror' && f.whole) && f.of.length === 0;
