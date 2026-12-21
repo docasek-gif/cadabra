@@ -11,9 +11,11 @@ import {
   type Region,
 } from './sketchProfile';
 import { MAX_SKETCH_COORD } from './sketchSolve';
-import { activeItems, isFeature, teenItems } from './teenTree';
+import { activeItems, isFeature, rolledBackTo, teenItems, usesSketch } from './teenTree';
+import { edgeRefOk, faceRefOk } from './refCheck';
+import { sourceSurfaces, type SourceSurface } from './partSources';
 import type { FeatureTree } from './featureTree';
-import type { SketchItem, SketchPlane, TeenFeature } from './teenTypes';
+import type { EditFeature, SketchFeature, SketchItem, SketchPlane, TeenFeature } from './teenTypes';
 import type { FeatureError } from './validate';
 import type { TeenProblem } from './teenBasics';
 import type { P2 } from './teenTypes';
@@ -21,13 +23,24 @@ import type { P2 } from './teenTypes';
 export const MIN_DEPTH_MM = 0.1;
 export const MAX_DEPTH_MM = 2000;
 
-export interface PreparedFeature {
-  feature: TeenFeature;
+/** A checked feature that is made from a sketch. */
+export interface PreparedSketchFeature {
+  feature: SketchFeature;
   sketch: SketchItem;
   plane: SketchPlane;
   regions: Region[];
   axis?: { p: P2; d: P2 };
 }
+
+/** A checked feature that changes the part's own edges or faces (Milestone 9). */
+export interface PreparedEdit {
+  feature: EditFeature;
+  /** Every surface made by the items before it, to find the picked edges and faces again. */
+  sources: SourceSurface[];
+}
+
+export type PreparedFeature = PreparedSketchFeature | PreparedEdit;
+export const isEdit = (p: PreparedFeature): p is PreparedEdit => 'sources' in p;
 
 const err = (f: TeenFeature, code: TeenProblem, text: string, detail?: string): FeatureError => ({
   featureId: f.id,
@@ -59,11 +72,47 @@ function sketchNumbersOk(sk: SketchItem): boolean {
   return true;
 }
 
+type Prepared = { ok: true; prepared: PreparedFeature } | { ok: false; error: FeatureError };
+
+const EDIT_WORDS = {
+  fillet: { size: 'the radius', none: 'pick at least one edge to round.' },
+  chamfer: { size: 'the size', none: 'pick at least one edge to cut at a slant.' },
+  shell: { size: 'the wall thickness', none: 'pick at least one flat face to open.' },
+} as const;
+
+/** A fillet's radius, a chamfer's size or a shell's wall thickness (mm). */
+export const editSize = (f: EditFeature): number =>
+  f.kind === 'fillet' ? f.r : f.kind === 'chamfer' ? f.d : f.t;
+
+/** What was picked for it. */
+export const picksOf = (f: EditFeature): readonly unknown[] =>
+  f.kind === 'shell' ? f.faces : f.edges;
+
+function prepareEdit(tree: FeatureTree, f: EditFeature): Prepared {
+  const words = EDIT_WORDS[f.kind];
+  const size: unknown = editSize(f);
+  if (typeof size !== 'number' || !Number.isFinite(size))
+    return { ok: false, error: err(f, 'teen-number', `${words.size} is not a number.`) };
+  if (size < MIN_DEPTH_MM || size > MAX_DEPTH_MM)
+    return {
+      ok: false,
+      error: err(f, 'teen-size', `${words.size} must be between 0.1 mm and 2000 mm.`),
+    };
+  const picks = picksOf(f);
+  if (picks.length === 0) return { ok: false, error: err(f, 'teen-picks', words.none) };
+  if (!picks.every(f.kind === 'shell' ? faceRefOk : edgeRefOk))
+    return {
+      ok: false,
+      error: err(f, 'teen-picks', "some of what was picked can't be read. Pick it again."),
+    };
+  const at = teenItems(tree).findIndex((x) => x.id === f.id);
+  const sources = sourceSurfaces(at < 0 ? tree : rolledBackTo(tree, at));
+  return { ok: true, prepared: { feature: f, sources } };
+}
+
 /** Check one feature against the items before it. */
-export function prepareFeature(
-  tree: FeatureTree,
-  f: TeenFeature,
-): { ok: true; prepared: PreparedFeature } | { ok: false; error: FeatureError } {
+export function prepareFeature(tree: FeatureTree, f: TeenFeature): Prepared {
+  if (!usesSketch(f)) return prepareEdit(tree, f);
   const items = teenItems(tree);
   const at = items.findIndex((x) => x.id === f.id);
   const sk = items.find((x) => x.id === f.sketch);

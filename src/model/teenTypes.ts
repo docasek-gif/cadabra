@@ -1,5 +1,6 @@
-// Teen mode's part of the feature tree: sketches and the features made from them
-// (extrude, cut, revolve), kept in order in `tree.teen`. Plain JSON, all lengths in mm,
+// Teen mode's part of the feature tree: sketches, the features made from them (extrude, cut,
+// revolve) and the features that change the part's own edges and faces (fillet, chamfer,
+// shell; Milestone 9), kept in order in `tree.teen`. Plain JSON, all lengths in mm,
 // Z up, like the rest of the tree. Kid shapes stay in `tree.features`, untouched.
 //
 // Sketch data is made so that a constraint solver (Milestone 11) can be added without
@@ -84,11 +85,14 @@ export interface SketchItem extends ItemBase {
   dims: SkDim[];
 }
 
-interface FeatureItemBase extends ItemBase {
-  /** The sketch it is made from (must come before it in the list). */
-  sketch: string;
+interface FeatureBase extends ItemBase {
   /** Switched off: skipped when the part is built. */
   suppressed?: boolean;
+}
+
+interface FeatureItemBase extends FeatureBase {
+  /** The sketch it is made from (must come before it in the list). */
+  sketch: string;
 }
 
 /** Pull a sketch into 3D (adds material). */
@@ -119,10 +123,88 @@ export interface RevolveItem extends FeatureItemBase {
   angle: number;
 }
 
-export type TeenFeature = ExtrudeItem | CutItem | RevolveItem;
+// --- Features on the part's own edges and faces (Milestone 9) -----------------------------
+//
+// What was picked is remembered by geometry, never by the kernel's own edge and face numbers
+// (those change with every rebuild). partRefs.ts finds the picked things again.
+
+/**
+ * Which drawn thing made a surface of the part: item `i`, and the piece of it `p` ('end' or
+ * 'start' cap, or the id of the sketch line, circle or arc its side came from). `o`: the
+ * surface faces the same way as that piece's own direction, or the opposite way.
+ */
+export interface SurfaceSource {
+  i: string;
+  p: string;
+  o: 1 | -1;
+}
+
+/** One of the two surfaces that meet in a picked edge: which way it faces there (out of the
+ * material), and what made it when that is known. */
+export interface EdgeSide {
+  n: V3;
+  s?: SurfaceSource[];
+}
+
+/** A picked edge: where it was (start, middle, end) and which two surfaces met in it. */
+export interface EdgeRef {
+  k: 'line' | 'circle' | 'curve';
+  a: V3;
+  m: V3;
+  b: V3;
+  /** A circle's (or arc's) axis direction. */
+  x?: V3;
+  f: [EdgeSide, EdgeSide];
+  /** It was the only edge between those two surfaces. */
+  one?: true;
+}
+
+/** A picked flat face: a point well inside it, which way it faces, and what made it. */
+export interface FaceRef {
+  p: V3;
+  n: V3;
+  s?: SurfaceSource[];
+  /** It was the only face on its plane facing that way. */
+  one?: true;
+}
+
+/** Round edges off. */
+export interface FilletItem extends FeatureBase {
+  kind: 'fillet';
+  edges: EdgeRef[];
+  r: number;
+}
+
+/** Cut edges at a slant (the same distance on both sides). */
+export interface ChamferItem extends FeatureBase {
+  kind: 'chamfer';
+  edges: EdgeRef[];
+  d: number;
+}
+
+/** Hollow the part out, leaving walls `t` thick; the picked faces are open. */
+export interface ShellItem extends FeatureBase {
+  kind: 'shell';
+  faces: FaceRef[];
+  t: number;
+}
+
+/** Features made from a sketch. */
+export type SketchFeature = ExtrudeItem | CutItem | RevolveItem;
+/** Features that change the part as it is at that step (no sketch of their own). */
+export type EditFeature = FilletItem | ChamferItem | ShellItem;
+export type TeenFeature = SketchFeature | EditFeature;
 export type TeenItem = SketchItem | TeenFeature;
 export type TeenKind = TeenItem['kind'];
-export const TEEN_KINDS: readonly TeenKind[] = ['sketch', 'extrude', 'cut', 'revolve'];
+export const TEEN_KINDS: readonly TeenKind[] = [
+  'sketch',
+  'extrude',
+  'cut',
+  'revolve',
+  'fillet',
+  'chamfer',
+  'shell',
+];
 export const AXIS_X = 'X';
 export const AXIS_Y = 'Y';
 
@@ -131,3 +213,5 @@ export const MAX_SKETCH_POINTS = 300;
 export const MAX_SKETCH_ENTITIES = 300;
 export const MAX_SKETCH_DIMS = 300;
 export const MAX_TEEN_ITEMS = 120;
+/** Picked edges (or faces) in one feature. */
+export const MAX_PICKS = 100;

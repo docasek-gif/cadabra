@@ -11,6 +11,7 @@ import type { FeatureTree } from '../model/featureTree';
 import { MESSAGES, type FeatureError } from '../model/validate';
 import { applyResult, initialState, type EngineState } from './lastGood';
 import type { BedVolume } from '../print/mesh';
+import type { TopoResult } from './core';
 import type { AnalyzeResult, ExportFormat, ExportResult } from './printCore';
 import type { FromWorker, ToWorker } from './protocol';
 
@@ -135,6 +136,13 @@ export class EngineClient {
       format,
       title,
     })).then((r) => this.logFailure(r));
+  }
+
+  /** The part's edges and faces, to pick from. Rejects if the engine fails. */
+  topo(tree: FeatureTree): Promise<TopoResult> {
+    return this.request<TopoResult>((id) => ({ type: 'topo', id, tree })).then((r) =>
+      this.logFailure(r),
+    );
   }
 
   /** "Try again" after the engine failed to start. */
@@ -279,6 +287,7 @@ export class EngineClient {
         return;
       case 'checked':
       case 'exported':
+      case 'topo':
         this.finishAux(msg.id, msg.result);
         return;
       case 'built': {

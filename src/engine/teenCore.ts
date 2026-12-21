@@ -1,14 +1,16 @@
-// Teen features with the CAD kernel: each prepared (already checked) feature turns its
-// sketch's closed shapes into a solid "tool" on the sketch plane, then joins it to the part
-// (extrude, revolve) or cuts it away (cut), strictly in list order. Never throws; a failure
+// Teen features with the CAD kernel, strictly in list order: a prepared (already checked)
+// extrude, cut or revolve turns its sketch's closed shapes into a solid "tool" on the sketch
+// plane, then joins it to the part or cuts it away; a fillet, chamfer or shell changes the
+// part itself (teenEdits.ts). Never throws; a failure
 // names its feature and hands back the part as it was just before it.
 import { draw, drawCircle, measureVolume, Plane, type Drawing, type Shape3D } from 'replicad';
 import { add3, scale3, sub3, toWorld } from '../model/sketchGeom';
 import { loopPolygon, type Loop, type Region } from '../model/sketchProfile';
 import { polygonArea } from '../model/outline';
-import type { PreparedFeature } from '../model/teenValidate';
+import { isEdit, type PreparedFeature, type PreparedSketchFeature } from '../model/teenValidate';
 import type { SketchPlane, V3 } from '../model/teenTypes';
 import type { FeatureError } from '../model/validate';
+import { applyEdit } from './teenEdits';
 
 /** Kernel failure text for the log: set by core.ts (it knows how to read kernel exceptions). */
 export type Describe = (e: unknown) => string;
@@ -88,7 +90,7 @@ function throughLength(part: Shape3D, pl: SketchPlane): number {
 }
 
 /** The solid a feature adds or removes. */
-function makeTool(p: PreparedFeature, part: Shape3D | null): Shape3D {
+function makeTool(p: PreparedSketchFeature, part: Shape3D | null): Shape3D {
   const f = p.feature;
   const pl = p.plane;
   const neg = scale3(pl.n, -1);
@@ -135,6 +137,13 @@ export function applyTeen(
 ): TeenResult {
   let acc = start;
   for (const p of features) {
+    if (isEdit(p)) {
+      const r = applyEdit(acc, p, describe);
+      if (!r.ok) return { ok: false, error: r.error, partial: acc };
+      acc?.delete();
+      acc = r.shape;
+      continue;
+    }
     const f = p.feature;
     let tool: Shape3D | null = null;
     try {

@@ -2,7 +2,7 @@
 // structure readable, are the numbers numbers. Deeper checks (closed shapes, crossing lines,
 // references) are in teenValidate.ts, which only the engine and the teen workspace load.
 import type { FeatureError } from './validate';
-import { MAX_TEEN_ITEMS, TEEN_KINDS } from './teenTypes';
+import { MAX_PICKS, MAX_TEEN_ITEMS, TEEN_KINDS } from './teenTypes';
 
 // eslint-disable-next-line no-control-regex
 const CONTROLS = /[\u0000-\u001f\u007f]+/g;
@@ -16,7 +16,11 @@ export type TeenProblem =
   | 'teen-axis'
   | 'teen-nothing-to-cut'
   | 'teen-cut-missed'
-  | 'teen-kernel';
+  | 'teen-kernel'
+  | 'teen-no-part'
+  | 'teen-picks'
+  | 'teen-lost'
+  | 'teen-wont-fit';
 
 /** Generic wording; teen messages usually name the feature and are made where the problem is found. */
 export const TEEN_MESSAGES: Record<TeenProblem, string> = {
@@ -29,6 +33,10 @@ export const TEEN_MESSAGES: Record<TeenProblem, string> = {
   'teen-nothing-to-cut': 'There is nothing to cut yet.',
   'teen-cut-missed': "This cut doesn't touch the part.",
   'teen-kernel': "The CAD kernel couldn't build this feature.",
+  'teen-no-part': 'There is no part to change yet.',
+  'teen-picks': 'Nothing is picked for this feature.',
+  'teen-lost': "Something this feature uses isn't there any more.",
+  'teen-wont-fit': "This size doesn't fit here.",
 };
 
 type Rec = Record<string, unknown>;
@@ -68,6 +76,11 @@ function sketchShapeOk(s: Rec): boolean {
 export function teenItemReadable(x: unknown): boolean {
   if (!isRecord(x) || !isStr(x.id) || !TEEN_KINDS.includes(x.kind as never)) return false;
   if (x.kind === 'sketch') return sketchShapeOk(x);
+  // Picked edges and faces: only that there is a sane list (each one is checked by the engine).
+  if (x.kind === 'fillet' || x.kind === 'chamfer' || x.kind === 'shell') {
+    const picks = x.kind === 'shell' ? x.faces : x.edges;
+    return Array.isArray(picks) && picks.length <= MAX_PICKS;
+  }
   if (!isStr(x.sketch)) return false;
   if (x.kind === 'revolve') return isStr(x.axis);
   return true;
@@ -106,6 +119,9 @@ const BASE_NAME: Record<string, string> = {
   extrude: 'Extrude',
   cut: 'Cut',
   revolve: 'Revolve',
+  fillet: 'Fillet',
+  chamfer: 'Chamfer',
+  shell: 'Shell',
 };
 const PLANE_REFS = ['top', 'front', 'right'];
 const FACE_REFS = ['top', 'bottom', 'front', 'back', 'left', 'right', 'slanted'];

@@ -29,6 +29,8 @@ import { teenItems } from '../model/teenTree';
 import { featureHeight, shapeFrame, type Frame } from '../model/geometry';
 import { mulVec, rotMatrix, rotOf, type Rot } from '../model/rotation';
 import { applyTeen } from './teenCore';
+import { MESH_OPTIONS, readTopo } from './topo';
+import type { PartTopo } from '../model/partRefs';
 
 export interface MeshData {
   vertices: Float32Array; // x, y, z for each point (mm)
@@ -58,9 +60,8 @@ export type BuildResult =
    * only when there is no earlier good model on screen (for example right after opening). */
   | { ok: false; errors: FeatureError[]; fallback?: BuiltModel };
 
-// Fine enough to look smooth and be well under a 3D printer's precision,
-// coarse enough to stay quick on a tablet.
-const MESH_OPTIONS = { tolerance: 0.05, angularTolerance: 0.2 };
+// The screen's mesh (MESH_OPTIONS in topo.ts) is fine enough to look smooth and be well under
+// a 3D printer's precision, coarse enough to stay quick on a tablet.
 
 /** Turn whatever the kernel threw into readable text for the error log. */
 export function describeKernelError(e: unknown): string {
@@ -426,5 +427,35 @@ export function buildTree(tree: FeatureTree): BuildResult {
     return { ok: false, errors: [unexpected(e)] };
   } finally {
     built.shape?.delete();
+  }
+}
+
+/** `model`: the same part, ready to show. */
+export type TopoResult =
+  | { ok: true; part: { topo: PartTopo; model: BuiltModel } | null }
+  | { ok: false; errors: FeatureError[] };
+
+/**
+ * The faces and edges a teen can pick for a fillet, chamfer or shell: the part as the feature
+ * at the rollback bar gets it (so before kid holes, which cut last, and not turned).
+ * Null = there is no part yet. Never throws.
+ */
+export function partTopo(tree: FeatureTree): TopoResult {
+  const started = performance.now();
+  const before: FeatureTree = { ...tree, features: tree.features.filter((f) => f.mode !== 'hole') };
+  delete before.turn;
+  const built = buildShape(before);
+  if (!built.ok) return { ok: false, errors: built.errors };
+  if (!built.shape) return { ok: true, part: null };
+  try {
+    if (isEmpty(built.shape)) return { ok: true, part: null };
+    const t = readTopo(built.shape);
+    t.free();
+    const model = toModel(built.shape, started);
+    return { ok: true, part: { topo: { ...t.topo, mesh: model.mesh }, model } };
+  } catch (e) {
+    return { ok: false, errors: [unexpected(e)] };
+  } finally {
+    built.shape.delete();
   }
 }

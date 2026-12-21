@@ -1,7 +1,14 @@
 // Editing teen mode's ordered list (tree.teen) and its rollback bar. Pure functions:
 // tree in, new tree out, so every action is one undo step and is saved like any change.
 import type { FeatureTree } from './featureTree';
-import type { SketchItem, TeenFeature, TeenItem, TeenKind } from './teenTypes';
+import type {
+  EditFeature,
+  SketchFeature,
+  SketchItem,
+  TeenFeature,
+  TeenItem,
+  TeenKind,
+} from './teenTypes';
 
 // eslint-disable-next-line no-control-regex
 const CONTROLS = /[\u0000-\u001f\u007f]+/g;
@@ -70,10 +77,22 @@ export function findSketch(tree: FeatureTree, id: string): SketchItem | null {
 
 export const isFeature = (x: TeenItem): x is TeenFeature => x.kind !== 'sketch';
 
+/** Does this step change the part itself (fillet, chamfer, shell)? */
+export const isEditFeature = (x: TeenItem): x is EditFeature =>
+  x.kind === 'fillet' || x.kind === 'chamfer' || x.kind === 'shell';
+
+/** Is there anything solid for a fillet, chamfer or shell at the bar to work on? */
+export const hasSolid = (tree: FeatureTree): boolean =>
+  tree.features.some((f) => f.mode === 'solid') ||
+  activeItems(tree).some((x) => (x.kind === 'extrude' || x.kind === 'revolve') && !x.suppressed);
+
+/** Is it made from a sketch (extrude, cut, revolve)? The others change the part itself. */
+export const usesSketch = (x: TeenItem): x is SketchFeature => 'sketch' in x;
+
 /** Features made from this sketch. */
-export function dependentsOf(tree: FeatureTree, sketchId: string): TeenFeature[] {
+export function dependentsOf(tree: FeatureTree, sketchId: string): SketchFeature[] {
   return teenItems(tree)
-    .filter(isFeature)
+    .filter(usesSketch)
     .filter((f) => f.sketch === sketchId);
 }
 
@@ -101,6 +120,9 @@ const BASE_NAMES: Record<TeenKind, string> = {
   extrude: 'Extrude',
   cut: 'Cut',
   revolve: 'Revolve',
+  fillet: 'Fillet',
+  chamfer: 'Chamfer',
+  shell: 'Shell',
 };
 
 /** "Sketch 3": one more than the highest number used so far for that kind. */
