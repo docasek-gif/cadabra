@@ -1142,3 +1142,84 @@ test('M9 teen: a picked edge that is gone after an earlier change', async ({ pag
   await m9Still(page);
   await page.screenshot(shot('m9-edge-gone-fix'));
 });
+
+// --- Milestone 9b: hole, pattern, circular pattern and mirror -------------------------------
+
+/** A 3.5 × 2 in plate, half an inch thick. */
+const m9bPlate = () =>
+  teenTree(
+    rectSketch('s1', 3.5 * F1_IN, 2 * F1_IN),
+    extrude('x1', 's1', 0.5 * F1_IN, { name: 'Extrude 1' }),
+  );
+/** The plate with a hole for a screw near its front left corner. */
+async function m9bHole(page: F1Page) {
+  await page.getByTestId('tool-hole').click();
+  await expect(page.getByTestId('place-overlay')).toBeAttached();
+  await m9Tap(page, 0.5, 0.5, 0.5);
+  await expect(page.getByTestId('hole-x')).toHaveValue('0.5');
+}
+
+test('M9b teen: holes for screws', async ({ page }) => {
+  await f1Open(page, 'Wall plate', m9bPlate());
+  await page.getByTestId('tool-hole').click();
+  await expect(page.getByTestId('place-overlay')).toBeAttached();
+  await m9Still(page);
+  await page.screenshot(shot('m9b-hole-start'));
+  await m9Tap(page, 0.5, 0.5, 0.5);
+  await m9Tap(page, 2.5, 1.25, 0.5);
+  await page.getByRole('button', { name: 'Countersink' }).click();
+  await expect(page.getByTestId('spot-2')).toHaveAttribute('aria-pressed', 'true');
+  await m9Still(page);
+  await page.screenshot(shot('m9b-hole'));
+});
+
+test('M9b teen: a grid of holes, then a copy that misses', async ({ page }) => {
+  await f1Open(page, 'Wall plate', m9bPlate());
+  await m9bHole(page);
+  await page.getByTestId('feature-ok').click();
+  await page.getByTestId('tool-pattern').click();
+  await page.getByTestId('row1-n').fill('4');
+  await page.getByTestId('row1-gap').fill('0.75');
+  await page.getByTestId('grid').click();
+  await page.getByTestId('row2-gap').fill('1');
+  await m9Still(page);
+  await page.screenshot(shot('m9b-pattern'));
+  await page.getByTestId('row1-n').fill('6');
+  await expect(page.getByTestId('feature-error')).toBeVisible();
+  await m9Still(page);
+  await page.screenshot(shot('m9b-pattern-misses'));
+});
+
+test('M9b teen: a circular pattern', async ({ page }) => {
+  await f1Open(
+    page,
+    'Wheel',
+    teenTree(
+      circleSketch('s1', 1.25 * F1_IN, 1.25 * F1_IN, 1.25 * F1_IN),
+      extrude('x1', 's1', 0.5 * F1_IN, { name: 'Extrude 1' }),
+    ),
+  );
+  await page.getByTestId('tool-hole').click();
+  await expect(page.getByTestId('place-overlay')).toBeAttached();
+  await m9Tap(page, 2, 1.25, 0.5);
+  await page.getByTestId('feature-ok').click();
+  await page.getByTestId('tool-circular').click();
+  await page.getByTestId('circular-n').fill('6');
+  await m9Still(page);
+  await page.screenshot(shot('m9b-circular'));
+});
+
+test('M9b teen: a mirror across a face', async ({ page }) => {
+  await f1Open(page, 'Wall plate', m9bPlate());
+  await m9bHole(page);
+  await page.getByTestId('feature-ok').click();
+  await page.getByTestId('tool-mirror').click();
+  await m9Still(page);
+  await page.screenshot(shot('m9b-mirror-plane'));
+  await page.getByRole('button', { name: 'A flat face' }).click();
+  await m9Tap(page, 3.5, 1, 0.25);
+  await expect(page.getByTestId('mirror-face')).toContainText('Tap another face');
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  await m9Still(page);
+  await page.screenshot(shot('m9b-mirror-face'));
+});
