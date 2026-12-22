@@ -83,6 +83,26 @@ export const TrimIcon = (p: P) => (
     <path d="M5 5l14 14M19 5L5 19" />
   </Svg>
 );
+/** The constraint marks (24 × 24): used on buttons and, smaller, on the sketch. */
+export const conPath = (t: 'h' | 'v' | 'par' | 'perp' | 'eq' | 'ang'): string =>
+  ({
+    h: 'M3 12h18',
+    v: 'M12 3v18',
+    par: 'M10 3L5 21M19 3l-5 18',
+    perp: 'M12 4v16M4 20h16',
+    eq: 'M4 9h16M4 15h16',
+    ang: 'M20 20H4L16 5M12 20a8 8 0 0 0-3-6.2',
+  })[t];
+export const ConIcon = ({ t, ...p }: P & { t: Parameters<typeof conPath>[0] }) => (
+  <Svg {...p}>
+    <path d={conPath(t)} />
+  </Svg>
+);
+export const ConstrainIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M5 4v15h15M5 14h5v5M12 4l8 8" />
+  </Svg>
+);
 export const SketchIcon = (p: P) => (
   <Svg {...p}>
     <path d="M3 17l6 3 12-6-6-3z" />

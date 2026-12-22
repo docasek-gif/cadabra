@@ -11,7 +11,7 @@ import {
   tiedTo,
   type RuleKind,
 } from './sketchRules';
-import { solveByRules, SOLVE_MESSAGES, type SolveFailure } from './sketchSolve';
+import { solveByRules, SOLVE_MESSAGES, usedPoints, type SolveFailure } from './sketchSolve';
 import type { SketchItem, SkConstraint, SkDim } from './teenTypes';
 
 export type ConKind = 'h' | 'v' | RuleKind;
@@ -120,6 +120,16 @@ export function whyAngle(sk: SketchItem, e: string, f?: string): string | null {
   return by.length === 0
     ? 'This angle is already fixed.'
     : `This angle is already decided by ${listNames(sk, by)}. Change or remove one of those first.`;
+}
+
+/**
+ * How many angles only follow the drawing: every size is set, but the shape could still lean or
+ * bend if someone typed an angle. They don't count as missing sizes (sized lines keep the
+ * direction they were drawn at).
+ */
+export function looseAngles(sk: SketchItem): number {
+  const used = usedPoints(sk);
+  return decidedIn(sk).free(used) - new Decided(sk, true).free(used);
 }
 
 /** The angle now, in degrees (see angleNow). */

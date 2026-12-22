@@ -24,9 +24,11 @@ import { ORIGIN_ID, type P2, type SketchItem, type V3 } from '../model/teenTypes
 import type { Unit } from '../state/settings';
 import type { Viewer } from '../view/Viewer';
 
-export type Tool = 'select' | 'line' | 'rect' | 'circle' | 'arc' | 'dim' | 'trim' | 'shapes';
+export type Tool =
+  'select' | 'line' | 'rect' | 'circle' | 'arc' | 'dim' | 'trim' | 'shapes' | 'con';
 
-export type Pick = { point: string } | { entity: string } | null;
+/** `more`: a second line, picked for a constraint (Milestone 11). */
+export type Pick = { point: string } | { entity: string; more?: string } | null;
 
 /** What is being drawn right now (for the rubber-band preview). */
 export interface Preview {
@@ -78,6 +80,8 @@ export interface SketchCallbacks {
   askDim: (ask: DimAsk) => void;
   note: (text: string) => void;
   changed: () => void;
+  /** Milestone 11: a line tapped with the Constrain tool. */
+  pickLine?: (id: string) => void;
   /** Fix 1: a length typed for the next line (mm), if any; and "it was used". */
   typedLength?: () => number | null;
   typedUsed?: () => void;
@@ -207,7 +211,12 @@ export class SketchInteraction {
     return best;
   }
 
-  private nearestEntity(clientX: number, clientY: number, touch: boolean): string | null {
+  private nearestEntity(
+    clientX: number,
+    clientY: number,
+    touch: boolean,
+    linesOnly = false,
+  ): string | null {
     const sk = this.cb.sketch();
     if (!sk) return null;
     const pts = pointMap(sk);
@@ -215,6 +224,7 @@ export class SketchInteraction {
     let best: string | null = null;
     let bestD = lim;
     for (const e of sk.entities) {
+      if (linesOnly && e.t !== 'line') continue;
       const poly = entityPolyline(e, pts)
         .map((p) => this.screenOf(p))
         .filter((s): s is { x: number; y: number } => s !== null);
@@ -319,7 +329,7 @@ export class SketchInteraction {
       return;
     }
     const tool = this.cb.tool();
-    if (tool === 'select' || tool === 'trim') return;
+    if (tool === 'select' || tool === 'trim' || tool === 'con') return;
     const from = this.preview.placed.at(-1) ?? null;
     const s = this.snap(e.clientX, e.clientY, touch, tool === 'line' ? from : null);
     this.preview = {
@@ -373,6 +383,13 @@ export class SketchInteraction {
       const at = this.planePoint(clientX, clientY);
       if (!eid || !at) return;
       this.apply(trimAt(sk, eid, at));
+      return;
+    }
+    if (tool === 'con') {
+      const eid = this.nearestEntity(clientX, clientY, touch, true);
+      if (eid) this.cb.pickLine?.(eid);
+      else if (this.nearestEntity(clientX, clientY, touch))
+        this.cb.note('Constraints work on straight lines. Tap a line.');
       return;
     }
     if (tool === 'dim') {

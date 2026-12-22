@@ -8,9 +8,11 @@ import type { Bounds } from '../engine/core';
 import { track } from '../log/breadcrumbs';
 import { newId, type FeatureTree } from '../model/featureTree';
 import { flatFaceAt } from '../model/meshFaces';
+import { addCon, CON_LABELS, removeCon, setAngle, type ConResult } from '../model/sketchCons';
 import { deleteEntities, removeDim, setDim, type NewDim } from '../model/sketchEdit';
 import { BASE_PLANES, faceSide, planeOnFace, planeY } from '../model/sketchGeom';
 import { CURVED_FACE_NOTE, PLANE_CHOICES } from '../model/sketchPlanes';
+import { withoutStale } from '../model/sketchRules';
 import { sketchStatus } from '../model/sketchSolve';
 import { shownSketches, sketchesBox } from '../model/sketchShow';
 import { sketchTags } from '../model/sketchTags';
@@ -92,10 +94,12 @@ import { TurnControls } from '../workspace/TurnControls';
 import { layDown, rotOf, stepRot, straighten, turnTree, withoutTurn } from '../model/rotation';
 import { PlanesOverlay, SketchOverlay } from './SketchOverlay';
 import { SketchPanel, type DrawLength } from './SketchPanel';
+import type { PairKind } from './ConstraintCard';
 import { DoneSketches, doneSketchAt } from './DoneSketches';
 import {
   ArcIcon,
   CircleIcon,
+  ConstrainIcon,
   DimIcon,
   ExportIcon,
   FacePickIcon,
@@ -225,6 +229,10 @@ const SHORTCUTS: [string, string][] = [
   ['P (in a sketch)', 'Shapes: triangle, square, rectangle, pentagon, hexagon, octagon'],
   ['D', 'Dimension: set a size'],
   ['T (in a sketch)', 'Trim: cut off extra'],
+  [
+    'K (in a sketch)',
+    'Constrain: keep lines flat, upright, parallel, square, equal or at an angle',
+  ],
   ['Enter', 'Finish sketch'],
   ['Delete', 'Delete what is picked'],
   ['Ctrl+Z / Ctrl+Y', 'Undo / Redo'],
@@ -254,6 +262,9 @@ export default function TeenWorkspace({
   const [shapeKind, setShapeKind] = useState<PremadeKind>('hexagon');
   const [selection, setSelection] = useState<Pick>(null);
   const [ask, setAsk] = useState<DimAsk | null>(null);
+  // Milestone 11: a constraint waiting for its second line, and "put the cursor in the angle box".
+  const [waiting, setWaiting] = useState<PairKind | null>(null);
+  const [focusAngle, setFocusAngle] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [, setTick] = useState(0);
   const [printOpen, setPrintOpen] = useState(false);
@@ -295,7 +306,9 @@ export default function TeenWorkspace({
     return work;
   }, [work, mode]);
 
-  const sketch = mode.kind === 'sketch' ? findSketch(tree, mode.id) : null;
+  const stored = mode.kind === 'sketch' ? findSketch(tree, mode.id) : null;
+  // Constraints that an older Cadabra broke (it doesn't know them) are left out; nothing moves.
+  const sketch = useMemo(() => (stored ? withoutStale(stored) : null), [stored]);
   const status = useMemo(() => (sketch ? sketchStatus(sketch) : null), [sketch]);
   const tags = useMemo(
     () => (sketch && status ? sketchTags(sketch, status) : undefined),
@@ -360,8 +373,20 @@ export default function TeenWorkspace({
     return r.ok ? r.at[0]! : null;
   }, [placing, topo]);
 
-  const live = useRef({ tree, mode, tool, unit, sketch, shapeKind, typedMm, doneSketches });
-  live.current = { tree, mode, tool, unit, sketch, shapeKind, typedMm, doneSketches };
+  const now = {
+    tree,
+    mode,
+    tool,
+    unit,
+    sketch,
+    shapeKind,
+    typedMm,
+    doneSketches,
+    selection,
+    waiting,
+  };
+  const live = useRef(now);
+  live.current = now;
 
   const setMode = (m: WsMode) => {
     setWsMode(m);
@@ -371,6 +396,7 @@ export default function TeenWorkspace({
     if (m.kind !== 'sketch') {
       setAsk(null);
       setSelection(null);
+      setWaiting(null);
     }
   };
 
@@ -484,7 +510,10 @@ export default function TeenWorkspace({
     const id = mode.id;
     const it = new SketchInteraction({
       viewer,
-      sketch: () => findSketch(editor.tree, id),
+      sketch: () => {
+        const sk = findSketch(editor.tree, id);
+        return sk && withoutStale(sk);
+      },
       tool: () => live.current.tool,
       shape: () => live.current.shapeKind,
       unit: () => live.current.unit,
@@ -501,6 +530,7 @@ export default function TeenWorkspace({
         setAsk(a);
         setSelection(a.kind === 'entity' ? { entity: a.id } : null);
       },
+      pickLine: (line) => pickLine.current(line),
       note: (t) => setNote(t),
       changed: () => setTick((n) => n + 1),
       typedLength: () => live.current.typedMm,
@@ -531,12 +561,19 @@ export default function TeenWorkspace({
     if (sk) lookAtSketch(sk);
   }, [sketchIdOpen, viewer]);
 
-  const chooseTool = (t: Tool) => {
+  const chooseTool = (t: Tool, keep = false) => {
     track(`tool ${t}`);
     setTool(t);
     interaction.current?.reset();
     setNote(null);
     setLenText('');
+    setWaiting(null);
+    if (t === 'con') {
+      setAsk(null);
+      // Only a line picked on purpose (with Select) is taken along.
+      if (tool !== 'select' && !keep) setSelection(null);
+    }
+    if (selection && 'entity' in selection && selection.more) setSelection(null);
   };
 
   // Fix 1: the "Next line" length box shows while a line is being drawn.
@@ -624,6 +661,40 @@ export default function TeenWorkspace({
       commitSketch(r.sketch);
     } else setNote(r.why);
   };
+
+  // --- Constraints (Milestone 11) -----------------------------------------------------
+
+  const pickLines = (e: string | null, more?: string) => {
+    setSelection(e ? { entity: e, ...(more ? { more } : {}) } : null);
+    // With the Constrain tool the panel is about constraints only (no size box taking the keys).
+    setAsk(e && !more && live.current.tool !== 'con' ? { kind: 'entity', id: e } : null);
+    setNote(null);
+  };
+  const constrained = (what: string, r: ConResult) => {
+    if (r.ok) {
+      track(`constraint ${what}`);
+      setNote(null);
+      if (r.sketch !== live.current.sketch) commitSketch(r.sketch);
+    } else setNote(r.why);
+  };
+  /** A line tapped with the Constrain tool: up to two are picked. Tapping one again lets it go;
+   * a third one starts over with that line. */
+  const pickLine = useRef<(id: string) => void>(() => undefined);
+  pickLine.current = (id) => {
+    const { sketch: sk, selection: s, waiting: w } = live.current;
+    if (!sk) return;
+    const one = s && 'entity' in s && sk.entities.some((x) => x.id === s.entity && x.t === 'line');
+    if (!one) return pickLines(id);
+    if (id === s.entity) return w ? undefined : pickLines(s.more ?? null);
+    if (id === s.more) return pickLines(s.entity);
+    if (s.more) return pickLines(id);
+    pickLines(s.entity, id);
+    setFocusAngle(w === 'ang');
+    setWaiting(null);
+    if (w && w !== 'ang') constrained(CON_LABELS[w], addCon(sk, w, s.entity, id));
+  };
+  const selectedLines = (): [string, string | undefined] | null =>
+    selection && 'entity' in selection ? [selection.entity, selection.more] : null;
 
   // --- Features ---------------------------------------------------------------------
 
@@ -1060,6 +1131,7 @@ export default function TeenWorkspace({
           p: 'shapes',
           d: 'dim',
           t: 'trim',
+          k: 'con',
         };
         if (map[k]) chooseTool(map[k]);
         else if (/^[0-9.]$/.test(e.key) && live.current.tool === 'line' && lenInput.current) {
@@ -1073,12 +1145,15 @@ export default function TeenWorkspace({
             (interaction.current.preview.placed.length > 0 || interaction.current.pendingDimPoint)
           )
             interaction.current.reset();
+          else if (live.current.waiting) setWaiting(null);
+          else if (live.current.tool === 'con' && live.current.selection) pickLines(null);
           else chooseTool('select');
         } else if (e.key === 'Enter') finishSketch();
         else if (
           (e.key === 'Delete' || e.key === 'Backspace') &&
           selection &&
-          'entity' in selection
+          'entity' in selection &&
+          !selection.more
         ) {
           const sk = live.current.sketch;
           if (sk) commitSketch(deleteEntities(sk, [selection.entity]));
@@ -1257,6 +1332,36 @@ export default function TeenWorkspace({
           }}
           onFinish={finishSketch}
           drawLength={drawLength}
+          con={{
+            waiting,
+            focusAngle,
+            tool: tool === 'con',
+            onAdd: (t) => {
+              const l = selectedLines();
+              if (l) constrained(CON_LABELS[t], addCon(sketch, t, l[0], l[1]));
+            },
+            onPair: (t) => {
+              // Pressed again: never mind. Otherwise the Constrain tool waits for the other line.
+              const off = waiting === t;
+              if (tool !== 'con') chooseTool('con', true);
+              setNote(null);
+              setWaiting(off ? null : t);
+            },
+            onAngle: (deg) => {
+              const l = selectedLines();
+              if (l) constrained('angle', setAngle(sketch, deg, l[0], l[1]));
+            },
+            onRemove: (id) => {
+              track('remove constraint');
+              setNote(null);
+              commitSketch(removeCon(sketch, id));
+            },
+            onPick: (c) => {
+              if (tool !== 'select') chooseTool('con');
+              setFocusAngle(false);
+              pickLines(c.e ?? null, c.f);
+            },
+          }}
         />
       );
     if (mode.kind === 'feature')
@@ -1755,6 +1860,18 @@ export default function TeenWorkspace({
               </button>
               <button
                 type="button"
+                class="tool"
+                aria-pressed={tool === 'con'}
+                title="Constrain (K)"
+                data-testid="tool-con"
+                onClick={() => chooseTool('con')}
+              >
+                <ConstrainIcon />
+                <span>Constrain</span>
+                <small>keep lines true</small>
+              </button>
+              <button
+                type="button"
                 class="finish-btn"
                 data-testid="finish-sketch"
                 onClick={finishSketch}
@@ -1901,11 +2018,25 @@ export default function TeenWorkspace({
               shapeKind={shapeKind}
               unit={unit}
               onAsk={(a) => {
+                // A size tag sits on its line: with the Constrain tool a tap there picks the line.
+                if (tool === 'con' && a.kind === 'entity') {
+                  if (sketch.entities.some((x) => x.id === a.id && x.t === 'line'))
+                    pickLine.current(a.id);
+                  return;
+                }
+                if (tool === 'con') chooseTool('select');
                 setAsk(a);
                 setSelection(a.kind === 'entity' ? { entity: a.id } : null);
               }}
               tags={tags}
               typed={chainOn ? typedMm : null}
+              onCon={(id) => {
+                const c = sketch.cons.find((x) => x.id === id);
+                if (!c?.e) return;
+                if (tool !== 'select') chooseTool('con');
+                setFocusAngle(true);
+                pickLines(c.e, c.f);
+              }}
             />
           )}
           {viewer && doneSketches.length > 0 && (
@@ -2073,8 +2204,12 @@ export default function TeenWorkspace({
           )}
 
           {sketch && (
-            <p class="where-chip" data-testid="where-chip">
-              Sketching {whereText(sketch)}
+            <p class={`where-chip ${tool === 'con' ? 'face' : ''}`} data-testid="where-chip">
+              {tool !== 'con'
+                ? `Sketching ${whereText(sketch)}`
+                : waiting
+                  ? `${CON_LABELS[waiting]}: tap the other line`
+                  : 'Constrain: tap one line, or two'}
             </p>
           )}
           {mode.kind === 'pick' && (

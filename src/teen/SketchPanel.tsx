@@ -1,11 +1,13 @@
 // The right panel while a sketch is open: what is still missing, the sizes of what is picked
 // (type a number, press Enter), and every size the sketch has.
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { NewDim } from '../model/sketchEdit';
+import { looseAngles } from '../model/sketchCons';
 import type { SketchStatus } from '../model/sketchSolve';
-import type { SketchItem } from '../model/teenTypes';
+import type { SketchItem, SkConstraint } from '../model/teenTypes';
 import { formatPlain, parseLength } from '../model/units';
 import type { Unit } from '../state/settings';
+import { ConstraintCard, ConstraintList, type ConActions, type PairKind } from './ConstraintCard';
 import type { DimAsk, Pick } from './SketchInteraction';
 import { dimAbout, dimRows, dimText, entityName, pointName, type DimRow } from './sizes';
 
@@ -25,6 +27,14 @@ interface Props {
   where: string;
   /** Shown while the Line tool is drawing (Fix 1). */
   drawLength?: DrawLength | null;
+  /** Milestone 11: constraints. */
+  con: ConActions & {
+    waiting: PairKind | null;
+    focusAngle: boolean;
+    /** The Constrain tool is on. */
+    tool: boolean;
+    onPick: (c: SkConstraint) => void;
+  };
 }
 
 function SizeRow({
@@ -202,6 +212,7 @@ export function SketchPanel({
   onFinish,
   where,
   drawLength,
+  con,
 }: Props) {
   const rows = ask ? dimRows(sketch, ask) : [];
   const title =
@@ -210,6 +221,19 @@ export function SketchPanel({
       : ask
         ? `${pointName(sketch, ask.a)} → ${pointName(sketch, ask.b)}`
         : null;
+  const isLine = (id: string | undefined) =>
+    id !== undefined && sketch.entities.some((e) => e.id === id && e.t === 'line');
+  const picked = selection && 'entity' in selection ? selection : null;
+  const lines: [string] | [string, string] | null =
+    picked && isLine(picked.entity)
+      ? isLine(picked.more)
+        ? [picked.entity, picked.more!]
+        : [picked.entity]
+      : null;
+  const loose = useMemo(
+    () => (status.missing === 0 ? looseAngles(sketch) : 0),
+    [sketch, status.missing],
+  );
   const firstFree = rows.findIndex((r) => r.state !== 'fixed');
   return (
     <aside class="side-panel" aria-label="Sketch" data-testid="sketch-panel">
@@ -227,6 +251,13 @@ export function SketchPanel({
             ? 'Fully sized'
             : `${status.missing} size${status.missing === 1 ? '' : 's'} missing`}
       </p>
+
+      {loose > 0 && sketch.entities.length > 0 && (
+        <p class="hint" data-testid="loose-angles">
+          {loose === 1 ? '1 angle is' : `${loose} angles are`} as drawn. Pick a line (or two) to set
+          one.
+        </p>
+      )}
 
       {drawLength && <DrawLengthCard d={drawLength} unit={unit} />}
 
@@ -249,21 +280,41 @@ export function SketchPanel({
         </section>
       )}
 
-      {selection && 'entity' in selection && (
+      {note && (
+        <p class="panel-note" role="alert" data-testid="sketch-note">
+          {note}
+        </p>
+      )}
+
+      {lines && !drawLength ? (
+        <ConstraintCard
+          sketch={sketch}
+          lines={lines}
+          waiting={con.waiting}
+          focusAngle={con.focusAngle}
+          act={con}
+        />
+      ) : (
+        con.tool && (
+          <section class="panel-card con-card" data-testid="con-start">
+            <h3>Constrain</h3>
+            <p class="hint">
+              Tap a line to keep it flat, upright or at an angle. Tap a second line to keep the two
+              parallel, square (90°), the same length, or at an angle.
+            </p>
+          </section>
+        )
+      )}
+
+      {picked && !picked.more && (
         <button
           type="button"
           class="panel-btn danger"
           onClick={onDelete}
           data-testid="delete-entity"
         >
-          Delete {entityName(sketch, selection.entity)}
+          Delete {entityName(sketch, picked.entity)}
         </button>
-      )}
-
-      {note && (
-        <p class="panel-note" role="alert" data-testid="sketch-note">
-          {note}
-        </p>
       )}
 
       {sketch.dims.length > 0 && (
@@ -291,6 +342,8 @@ export function SketchPanel({
           </ul>
         </section>
       )}
+
+      <ConstraintList sketch={sketch} onPick={con.onPick} onRemove={con.onRemove} />
 
       <p class="hint">
         {status.hint

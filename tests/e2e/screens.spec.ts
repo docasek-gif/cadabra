@@ -16,6 +16,7 @@ import { cut, extrude, ok, rectSketch, teenTree } from '../helpers/teen';
 import { circleSketch } from '../helpers/teen';
 import { addLine, addRect, type EditResult } from '../../src/model/sketchEdit';
 import { brokenBuild, mixedBuild } from '../helpers/modes';
+import { addCon, setAngle, type ConResult } from '../../src/model/sketchCons';
 
 test.setTimeout(120_000);
 
@@ -1352,3 +1353,72 @@ test('M10 teen: shapes from kid mode; then Undo in kid mode', async ({ page }) =
   await m9Still(page);
   await page.screenshot(shot('m10-kid-undo-note'));
 });
+
+// --- Milestone 11: sketch constraints --------------------------------------------------------
+
+/** Tap a line of the open sketch a fifth of the way along (its size tag is in the middle). */
+async function m11Tap(page: F1Page, id: string) {
+  const [x, y] = await page.evaluate((line) => {
+    const items = (window.__cadabraTeen as F1Hook).tree().teen!;
+    const sk = items.find((i) => i.kind === 'sketch')!;
+    if (sk.kind !== 'sketch') throw new Error('no sketch');
+    const e = sk.entities.find((q) => q.id === line)!;
+    if (e.t !== 'line') throw new Error('not a line');
+    const at = (p: string) => sk.points.find((q) => q.id === p) ?? { x: 0, y: 0 };
+    const [a, b] = [at(e.a), at(e.b)];
+    return [a.x + 0.2 * (b.x - a.x), a.y + 0.2 * (b.y - a.y)];
+  }, id);
+  const p = await f1SketchPoint(page, x!, y!);
+  await page.mouse.click(p.x, p.y);
+}
+
+test('M11 teen: constraints on an uneven shape', async ({ page }) => {
+  await f1Open(page, 'Uneven shape', teenTree(f1UnevenQuad()));
+  await page.getByTestId('tree-s1').click();
+  await page.getByTestId('edit-sketch').click();
+  await page.getByTestId('tool-con').click();
+  await m11Tap(page, 'e1');
+  await m9Still(page);
+  await page.screenshot(shot('m11-one-line'));
+  await page.getByTestId('con-h').click();
+  await page.getByTestId('con-ang').click();
+  await m9Still(page);
+  await page.screenshot(shot('m11-tap-other-line'));
+  await m11Tap(page, 'e2');
+  await page.getByTestId('con-angle').fill('75');
+  await page.getByTestId('con-angle').press('Enter');
+  await m9Still(page);
+  await page.screenshot(shot('m11-angle'));
+  // Two typed lengths can't be equal: it says what to remove.
+  await page.getByTestId('con-eq').click();
+  await m9Still(page);
+  await page.screenshot(shot('m11-clash'));
+});
+
+test('M11 teen: a rectangle and a tilted shape with every kind of mark', async ({ page }) => {
+  await f1Open(page, 'Bracket', teenTree(m11Bracket()));
+  await page.getByTestId('tree-s1').click();
+  await page.getByTestId('edit-sketch').click();
+  await expect(page.getByTestId('con-list')).toBeVisible();
+  await m9Still(page);
+  await page.screenshot(shot('m11-marks'));
+});
+
+function m11Bracket() {
+  let sk = newSketch('s1', 'Sketch 1', BASE_PLANES.top, { base: 'top' });
+  const at = (x: number, y: number) => ({ at: [x * F1_IN, y * F1_IN] as [number, number] });
+  sk = f1Ok(addRect(sk, at(-2.4, 0.2), at(-0.6, 1.4))).sketch;
+  const p = [at(0.2, 0.2), at(2, 0.4), at(2.3, 1.5), at(0.4, 1.7)];
+  p.forEach((a, i) => (sk = f1Ok(addLine(sk, a, p[(i + 1) % 4]!)).sketch));
+  const put = (r: ConResult) => {
+    if (!r.ok) throw new Error(r.why);
+    sk = r.sketch;
+  };
+  put(addCon(sk, 'eq', 'e1', 'e2'));
+  put(setAngle(sk, 15, 'e5'));
+  put(addCon(sk, 'perp', 'e5', 'e6'));
+  put(addCon(sk, 'par', 'e5', 'e7'));
+  put(setAngle(sk, 100, 'e7', 'e8'));
+  sk = f1Ok(setDim(sk, { t: 'len', e: 'e5' }, 1.75 * F1_IN)).sketch;
+  return sk;
+}

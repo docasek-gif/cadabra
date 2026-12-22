@@ -22,6 +22,7 @@ import { ORIGIN_ID, type P2, type SketchItem, type SketchPlane } from '../model/
 import type { Unit } from '../state/settings';
 import type { Viewer } from '../view/Viewer';
 import { typedLineEnd, type DimAsk, type Pick, type Preview, type Tool } from './SketchInteraction';
+import { Badges, placeBadges } from './ConstraintBadges';
 import { dimText } from './sizes';
 
 interface Props {
@@ -41,6 +42,8 @@ interface Props {
   tags?: SketchTags;
   /** Fix 1: a length typed for the next line (mm). */
   typed?: number | null;
+  /** Milestone 11: an angle on the sketch was tapped. */
+  onCon?: (id: string) => void;
 }
 
 const BLUE = '#2f6fe4';
@@ -124,6 +127,7 @@ export function SketchOverlay({
   onAsk,
   tags: more,
   typed = null,
+  onCon,
 }: Props) {
   useViewerFrame(viewer);
   const proj = projector(viewer, sketch.plane);
@@ -164,7 +168,7 @@ export function SketchOverlay({
     }
     for (const [a, b] of faceEdges) edgeD += pathOf([at(a), at(b)]);
   }
-  const selEntity = selection && 'entity' in selection ? selection.entity : null;
+  const selected = selection && 'entity' in selection ? [selection.entity, selection.more] : [];
   const selPoint = selection && 'point' in selection ? selection.point : null;
 
   // The sketch's own axes through the origin, faint.
@@ -286,6 +290,27 @@ export function SketchOverlay({
     );
   }
 
+  // Milestone 11: marks for the constraints, beside each line's size tag; angles as tags.
+  const tagHalf = (id: string): number => {
+    const d = sketch.dims.find((x) => x.t === 'len' && x.e === id);
+    if (d) return (dimText(sketch, d, unit).length * 7.4 + 16) / 2;
+    if (more?.bendable.has(id)) return 36;
+    return status.under.has(id) && !status.lengthFixed.has(id) ? 38 : 0;
+  };
+  const marks = placeBadges(sketch, (id) => (pts.has(id) ? proj(pts.get(id)!) : null), tagHalf);
+  for (const a of marks.angles)
+    tags.push(
+      <Tag
+        key={`ang-${a.id}`}
+        x={a.at.x}
+        y={a.at.y}
+        text={a.text}
+        kind="size"
+        onClick={() => onCon?.(a.id)}
+        testId={`angle-${a.id}`}
+      />,
+    );
+
   // The rubber band.
   let band: string | null = null;
   let live: { x: number; y: number; text: string } | null = null;
@@ -365,7 +390,7 @@ export function SketchOverlay({
       {edgeD && <path d={edgeD} class="sk-face-edge" />}
       {sketch.entities.map((e) => {
         const under = status.under.has(e.id);
-        const sel = e.id === selEntity;
+        const sel = selected.includes(e.id);
         return (
           <path
             key={e.id}
@@ -402,9 +427,10 @@ export function SketchOverlay({
           {live.text}
         </text>
       )}
-      {hoverS && tool !== 'select' && tool !== 'trim' && tool !== 'dim' && (
+      {hoverS && tool !== 'select' && tool !== 'trim' && tool !== 'dim' && tool !== 'con' && (
         <circle cx={hoverS.x} cy={hoverS.y} r={4} class="sk-hover" />
       )}
+      <Badges badges={marks.badges} />
       {tags}
     </svg>
   );

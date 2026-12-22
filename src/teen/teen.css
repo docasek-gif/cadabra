@@ -1371,3 +1371,110 @@
 .kid-list small {
   color: var(--tw-muted);
 }
+
+/* Milestone 11: constraints. */
+.sk-badge {
+  pointer-events: none;
+}
+.sk-badge rect {
+  fill: #fff;
+  fill-opacity: 0.92;
+  stroke: #9fb4d8;
+  stroke-width: 1;
+}
+.sk-badge path {
+  fill: none;
+  stroke: #1f4fa8;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.con-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.con-btn {
+  min-height: 64px;
+  min-width: 0;
+  border: 1px solid #c8d0dc;
+  background: #fff;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 4px 2px;
+  font-size: 12.5px !important;
+  font-weight: 600;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.con-btn small {
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--tw-muted);
+}
+.con-btn:hover {
+  background: #f0f3f7;
+}
+.con-btn[aria-pressed='true'] {
+  background: var(--tw-blue-soft);
+  border-color: var(--tw-blue);
+  color: var(--tw-blue) !important;
+}
+.con-wait {
+  color: var(--tw-blue);
+  font-weight: 600;
+  margin-bottom: 8px !important;
+}
+.con-act {
+  display: flex;
+  gap: 6px;
+}
+.con-act .panel-btn {
+  min-height: 48px;
+  flex: 1;
+  padding: 0 6px;
+}
+.con-card .size-input input {
+  height: 48px;
+}
+.con-list li {
+  display: flex;
+  align-items: stretch;
+}
+.con-list .dim-item {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  align-items: center;
+  justify-content: flex-start;
+}
+.con-list .dim-item svg {
+  flex: none;
+  color: var(--tw-blue);
+}
+.con-what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.con-what strong {
+  color: var(--tw-ink);
+}
+.con-x {
+  flex: none;
+  width: 48px;
+  border: 0;
+  background: none;
+  border-radius: 6px;
+  font-size: 22px !important;
+  color: var(--tw-muted) !important;
+  cursor: pointer;
+}
+.con-x:hover {
+  background: #f0f3f7;
+  color: var(--tw-red) !important;
+}
