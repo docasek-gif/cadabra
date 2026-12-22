@@ -117,6 +117,7 @@ import {
 } from './TeenIcons';
 import { KidShapesPanel } from './KidShapesPanel';
 import { TreePanel } from './TreePanel';
+import { ProblemButton } from '../components/ProblemButton';
 import './teen.css';
 
 declare global {
@@ -1719,6 +1720,7 @@ export default function TeenWorkspace({
           onInput={(e) => editor.rename(e.currentTarget.value)}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         />
+        <ProblemButton class="problem-teen" />
         <span
           class={`tw-saved ${ed.saveStatus}`}
           role="status"

@@ -12,6 +12,7 @@ import {
   ShapePicture,
 } from '../components/Icons';
 import { ModeSwitch } from '../components/ModeSwitch';
+import { ProblemButton } from '../components/ProblemButton';
 import { FILE_MESSAGES, readProjectFile } from '../project/fileIO';
 import type { Project, ProjectSummary } from '../project/project';
 import { listProjects } from '../project/projectDb';
@@ -81,6 +82,7 @@ export function Home({
           <h1 data-testid="app-name">{appName(mode)}</h1>
         </div>
         <div class="controls">
+          <ProblemButton class="problem-home" />
           <ModeSwitch mode={mode} onChange={onMode} />
           <button type="button" class="icon-btn" aria-label="Settings" onClick={onSettings}>
             <GearIcon />
