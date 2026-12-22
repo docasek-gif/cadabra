@@ -7,7 +7,7 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 **Done:** Milestones 1–8 (tags `m2-done` … `m8-done`), Polish 1 (`polish1a-done` … `polish1-done`), the Linux CI fix, and Fix pass 1 (`fix1-done`; see "Fix pass 1" below). All merged into `main` locally. Nothing from these has been pushed.
 
-**Milestone 9 is done** (`m9-done`, merged into `main` locally, not pushed; see "Milestone 9" below). The owner said to start on 2026-12-21. **Next: M10, M11, M12**, straight through. The plan below replaces all earlier stop rules.
+**Milestones 9 and 10 are done** (`m9-done`, `m10-done`, merged into `main` locally, not pushed; see below). The owner said to start on 2026-12-21. **Next: M11, M12**, straight through. The plan below replaces all earlier stop rules.
 
 ### Owner's plan for the rest of the build (Monday 2026-12-21)
 
@@ -260,6 +260,8 @@ M6 review: the first hand-in passed every test but its screenshot showed letters
 - M9: picks are stored as geometry plus what made the surfaces, never kernel ids; if unsure the feature fails rather than guesses (details and other M9 choices under "Milestone 9").
 - M9: the Text tool sits in its own "Lettering" toolbar group, because an existing test expects 13 buttons in "Tools" and tests are not changed.
 - M9: starting sizes 0.125 in or 3 mm (shell walls 2 mm in mm mode); the toolbar wraps to a second row on narrow windows; Fit and Shortcuts moved to the tabs row.
+- M10: one `opus` agent; nothing new is stored and versions stay 1 (details under "Milestone 10").
+- M10: unit tests now run on half the threads (`maxWorkers: '50%'` in `vitest.config.ts`): an M9 kernel test took 1.2 s alone but up to 5 s with the whole suite, and failed 2 of 6 runs. No test or time limit was changed; total time is the same.
 - M3: crash journal in localStorage on top of IndexedDB, because IndexedDB saves finish after the tap and an iPad can kill the app in between.
 - M3: undo history limited to 100 steps, to keep each autosave small and fast.
 - M3: project files use the `.cadabra` extension and the file picker accepts any file, because iPadOS disables files with extensions it doesn't know when a filter is set.
@@ -439,6 +441,20 @@ Branch `milestone-9-features`, three stages one after another (all `opus`): 9a f
 - **Screenshots:** `m9-*`, `m9b-*`, `m9c-*`.
 - **Known limits:** long words take 1–2 s per rebuild; text only in quarter turns; kid letters come out backwards in a mirrored whole part; a fix is checked only up to the failing step; shell after fillet on a rounded opening usually fails (message says to shell first); rims of kid-mode holes can't be picked; not tested on a real iPad, Bambu Studio or printer.
 - **Owner should try:** fillet/chamfer/shell then change the first sketch; a screw in a real hole with a screw head; a grid and a ring of holes, then mirror; print a raised and a cut name; break things on purpose and see whether the hints make sense; pick edges with a finger on the iPad; open an STL/3MF with text and fillets in Bambu Studio.
+
+## Milestone 10: mode switching and STEP
+
+Branch `milestone-10-modes` (`opus`). Coordinator's gate on `df699e0`: lint, typecheck, prettier, build, browser suite 264/264 twice; unit 861/862 on the first run (a timeout, see the `M10:` decision), then 862/862 five times after `380b391`; existing tests: 0 lines removed; screenshots compared.
+
+- **Switching:** kid builds have a "Teen" button (confirm card says how to come back); teen header already had Kid. Same build, history and file. Lesson/teacher builds have no Teen button.
+- **Locked block:** in kid mode, teen work is steel grey with a lock and a "Locked block" chip; tapping it explains and offers Teen; it can't be moved, edited or removed. Kid Undo/Redo never change teen work. A broken teen step is left out (with the ones after it) and a note says part is missing; the print check warns but never blocks.
+- **Teen mode:** "Kid shapes · N" / "Kid holes · N" rows in the tree, with "Edit in kid mode".
+- **STEP:** "Save STEP" under STL/3MF in both modes (AP214, mm, placed and turned like STL/3MF, one part, no colours), worker job, offline; written and read back with the real kernel. **Not opened in Fusion or Solid Edge: owner's check.**
+- **Kid screen changes:** Teen button, Save STEP, Delete/Backspace swallowed when nothing to remove (WebKit went back a page).
+- **Known limits:** the font's "8" is "not valid" to the kernel (CAD may repair it); shapes can't be stuck to the locked block; the drawing screen doesn't show its footprint; flush kid/teen faces get one colour.
+- **Sizes vs `m9-done`:** first download 7.326 → 7.330 MiB gzip; Home unchanged; kid `Workspace` +3 kB; `TeenWorkspace` +1.3 kB; engine start and pencil cup unchanged.
+- **Screenshots:** `m10-*`.
+- **Owner should try:** STEP of the pencil cup, a word with an 8 and a teen part in Fusion or Solid Edge (size in mm, round walls); Teen → Kid (add a shape and a hole) → Teen; whether the 8-year-old understands the lock and an accidental "Teen" tap; on the iPad.
 
 ## Blocked
 
