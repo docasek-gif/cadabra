@@ -420,14 +420,16 @@ export default function Workspace({
       if (t instanceof HTMLElement && t.isContentEditable) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
-      const isKidShape =
-        (e.key === 'Delete' || e.key === 'Backspace') && selectedId && selectedId !== TEEN_BLOCK;
+      const removeKey = !mod && (e.key === 'Delete' || e.key === 'Backspace');
       if (e.key === 'Escape' && live.current.sticking) {
         setSticking(null);
         setStickNote(null);
       } else if (mod && k === 'z' && !e.shiftKey) live.current.undo();
       else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) live.current.redo();
-      else if (!mod && isKidShape) {
+      else if (removeKey && (!selectedId || selectedId === TEEN_BLOCK)) {
+        // Nothing to remove (the locked block stays). Still taken: in some browsers an unused
+        // Backspace goes back a page, out of the build.
+      } else if (removeKey && selectedId) {
         track('remove shape (key)');
         editor.change(removeShape(live.current.tree, selectedId));
         setSelectedId(null);
