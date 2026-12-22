@@ -1,5 +1,6 @@
 // The 3D view plus the messages a child sees while the engine starts or fails.
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { openProblem } from '../components/problemState';
 import type { EngineSnapshot } from '../engine/client';
 import type { FeatureTree } from '../model/featureTree';
 import type { Unit } from '../state/settings';
@@ -79,6 +80,14 @@ export function ModelView({
           <p>Something went wrong</p>
           <button type="button" class="big-btn" onClick={onRetry}>
             Try again
+          </button>
+          <button
+            type="button"
+            class="big-btn view-report"
+            data-testid="engine-report"
+            onClick={() => openProblem('The 3D engine would not start')}
+          >
+            {theme === 'teen' ? 'Save a report' : 'Tell a grown-up'}
           </button>
         </div>
       )}

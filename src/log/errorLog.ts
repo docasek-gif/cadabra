@@ -27,6 +27,15 @@ function describe(reason: unknown): { message: string; stack: string } {
   }
 }
 
+// The last few errors are also kept in memory, so a problem report still has them when
+// the device's storage can't be used.
+const MAX_RECENT = 20;
+let recent: LogEntry[] = [];
+
+export function getRecentEntries(): LogEntry[] {
+  return [...recent];
+}
+
 export async function recordError(kind: LogEntry['kind'], reason: unknown): Promise<void> {
   const { message, stack } = describe(reason);
   const entry: LogEntry = {
@@ -38,6 +47,7 @@ export async function recordError(kind: LogEntry['kind'], reason: unknown): Prom
     userAgent: navigator.userAgent,
     breadcrumbs: getBreadcrumbs(),
   };
+  recent = [...recent.slice(1 - MAX_RECENT), entry];
   try {
     await addAndTrim(entry, MAX_ENTRIES);
   } catch {

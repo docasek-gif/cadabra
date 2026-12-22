@@ -39,6 +39,7 @@ import {
   CheckCircleIcon,
   LockIcon,
 } from '../components/Icons';
+import { ProblemButton } from '../components/ProblemButton';
 import {
   addShape,
   copyShape,
@@ -605,6 +606,7 @@ export default function Workspace({
           </span>
         )}
         <div class="ws-actions">
+          <ProblemButton class="problem-ws" />
           {onTeen && (
             <button
               type="button"
@@ -811,9 +813,12 @@ export default function Workspace({
             </button>
           )}
 
-          {!hasContent(tree) && !guide && engine.status !== 'loading' && (
-            <p class="empty-hint">Tap a shape on the left to start!</p>
-          )}
+          {!hasContent(tree) &&
+            !guide &&
+            engine.status !== 'loading' &&
+            engine.status !== 'error' && (
+              <p class="empty-hint">Tap a shape on the left to start!</p>
+            )}
 
           <div class="zoom-col">
             <button type="button" aria-label="Zoom in" onClick={() => viewer?.zoom(0.8)}>

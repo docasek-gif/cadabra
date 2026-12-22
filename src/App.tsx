@@ -4,7 +4,10 @@ import { CubeLogo } from './components/Icons';
 import { SettingsPanel } from './components/SettingsPanel';
 import { Home } from './home/Home';
 import { track } from './log/breadcrumbs';
+import { recordError } from './log/errorLog';
+import { setReportContext } from './log/reportContext';
 import type { ProjectEditor } from './project/editor';
+import { noteClosed } from './project/session';
 import { scanForDrawnShapes } from './lessons/drawScan';
 import {
   openBuild,
@@ -51,7 +54,12 @@ export function App() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const e = await reopenLastBuild();
+      // Whatever goes wrong here, the child must not be left looking at the splash.
+      const e = await reopenLastBuild().catch((err: unknown) => {
+        void recordError('error', err);
+        noteClosed();
+        return null;
+      });
       if (e) void (inTeen(loadSettings().mode, e) ? loadTeen() : loadWorkspace()); // start fetching right away
       if (cancelled) void e?.close();
       else setEditor(e);
@@ -97,6 +105,22 @@ export function App() {
     setOpenNotice(notice);
     setEditor(e);
   };
+
+  const teen = editor ? inTeen(settings.mode, editor) : settings.mode === 'teen';
+  setReportContext({
+    teen,
+    screen:
+      editor === undefined
+        ? 'Starting up'
+        : editor
+          ? teen
+            ? 'Cadabra Teen workspace'
+            : 'Kid workspace'
+          : showSettings
+            ? 'Settings'
+            : 'Home',
+    build: () => editor?.snapshot ?? null,
+  });
 
   if (editor === undefined) {
     return (

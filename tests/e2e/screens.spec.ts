@@ -1446,3 +1446,59 @@ function m11Bracket() {
   sk = f1Ok(setDim(sk, { t: 'len', e: 'e5' }, 1.75 * F1_IN)).sketch;
   return sk;
 }
+
+// --- Milestone 12: the "Something went wrong" button ---------------------------------------
+
+test.describe('M12', () => {
+  test.use({ serviceWorkers: 'block' });
+
+  test('M12 home, kid workspace and card', async ({ page }) => {
+    await page.goto('./');
+    await page.screenshot(shot('m12-home'));
+    await page.getByTestId('lesson-pencil-cup').click();
+    await expect(page.getByTestId('step-card')).toBeVisible();
+    await expect(page.getByText('Getting ready…')).toHaveCount(0, { timeout: 90_000 });
+    await page.screenshot(shot('m12-kid-workspace'));
+    await page.getByTestId('problem-button').click();
+    await page.getByTestId('problem-card').getByRole('button', { name: 'Save report' }).click();
+    await expect(page.getByText('Report saved')).toBeVisible();
+    await page.screenshot(shot('m12-kid-card'));
+  });
+
+  test('M12 drawing screen', async ({ page }) => {
+    await unlockDraw(page);
+    await page.goto('./');
+    await page.getByTestId('build-new').click();
+    await page.getByTestId('open-draw').click();
+    await expect(page.getByTestId('draw-mode')).toBeVisible();
+    await page.screenshot(shot('m12-drawing'));
+  });
+
+  test('M12 teen', async ({ page }) => {
+    await page.goto('./');
+    await page.getByRole('button', { name: 'Teen' }).click();
+    await page.getByTestId('build-new').click();
+    await expect(page.getByTestId('teen-workspace')).toBeVisible();
+    await expect(page.getByText('Getting ready…')).toHaveCount(0, { timeout: 90_000 });
+    await page.screenshot(shot('m12-teen-header'));
+    await page.getByTestId('problem-button').click();
+    await page.getByTestId('problem-card').locator('textarea').fill('Cut a slot in the side');
+    await page.screenshot(shot('m12-teen-card'));
+  });
+
+  test('M12 engine will not start', async ({ page }) => {
+    await page.route('**/*.wasm', (r) => r.abort());
+    await page.goto('./');
+    await page.getByTestId('build-new').click();
+    await expect(page.getByTestId('engine-report')).toBeVisible({ timeout: 60_000 });
+    await page.screenshot(shot('m12-engine-failed'));
+  });
+
+  test('M12 a screen broke', async ({ page }) => {
+    await page.route('**/assets/Workspace-*.js', (r) => r.abort());
+    await page.goto('./');
+    await page.getByTestId('build-new').click();
+    await expect(page.getByTestId('broken-screen')).toBeVisible();
+    await page.screenshot(shot('m12-broken-screen'));
+  });
+});

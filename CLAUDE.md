@@ -7,7 +7,7 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 **Done:** Milestones 1–8 (tags `m2-done` … `m8-done`), Polish 1 (`polish1a-done` … `polish1-done`), the Linux CI fix, and Fix pass 1 (`fix1-done`; see "Fix pass 1" below). All merged into `main` locally. Nothing from these has been pushed.
 
-**Milestones 9, 10 and 11 are done** (`m9-done`, `m10-done`, `m11-done`, merged into `main` locally, not pushed; see below). The owner said to start on 2026-12-21. **Next: M12**, then the final 5x browser pass and the report. The plan below replaces all earlier stop rules.
+**Milestones 9–12 are done** (`m9-done` … `m12-done`, merged into `main`; see below). **Owner update 2026-12-21 (replaces "do not push" below):** after M12 and a green final 5x browser pass, push `main` and the tags `fix1-done`, `m9-done` … `m12-done` to origin (no force, no work branches), watch the GitHub run and say whether it passed and the live site updated; if GitHub fails, report and stop without fixing. The plan below replaces all earlier stop rules.
 
 ### Owner's plan for the rest of the build (Monday 2026-12-21)
 
@@ -263,6 +263,7 @@ M6 review: the first hand-in passed every test but its screenshot showed letters
 - M10: one `opus` agent; nothing new is stored and versions stay 1 (details under "Milestone 10").
 - M10: unit tests now run on half the threads (`maxWorkers: '50%'` in `vitest.config.ts`): an M9 kernel test took 1.2 s alone but up to 5 s with the whole suite, and failed 2 of 6 runs. No test or time limit was changed; total time is the same.
 - M11: one `opus` agent; a small numeric solver only where the old per-axis sizing cannot express the rule, so existing sketches behave as before (details under "Milestone 11").
+- M12: the button is an icon only, with the words in its card; Home JS growth (+2.8 kB gz) accepted because first download barely changes.
 - M3: crash journal in localStorage on top of IndexedDB, because IndexedDB saves finish after the tap and an iPad can kill the app in between.
 - M3: undo history limited to 100 steps, to keep each autosave small and fast.
 - M3: project files use the `.cadabra` extension and the file picker accepts any file, because iPadOS disables files with extensions it doesn't know when a filter is set.
@@ -469,6 +470,16 @@ Branch `milestone-11-constraints` (`opus`). Coordinator's gate on `0bba259`: lin
 - **Sizes vs `m10-done`:** precache +0.13% raw; `TeenWorkspace` 147.4 → 176.8 kB (59.6 gz); Home, kid and engine unchanged.
 - **Screenshots:** `m11-*`.
 - **Owner should try:** make an uneven 4-sided shape a rectangle with Constrain; set 80 degrees and drag a corner; press Equal on two different typed lengths and follow the message; tapping lines on the iPad.
+
+## Milestone 12: error button
+
+Branch `milestone-12-error-button` (`sonnet`: simple screen wiring). Coordinator's gate on `6e70ae4`: lint, typecheck, prettier, 912 unit (64 files), build, browser suite 290/290 twice; existing tests: 0 lines removed; screenshots compared.
+
+- **What:** a quiet button on Home, kid, drawing and teen screens opens "Something went wrong" (nothing is lost, tell a grown-up, Save report, Close; teen can add a note). The report is a `.txt`: plain summary first, then the log and breadcrumbs. Also on the engine-failed screen and a new crash screen (no more blank page). Works without IndexedDB. No network, no AI. Settings' log export unchanged.
+- **Fixed on the way:** the start hint overlapped the engine-failed message; a throw while reopening the last build now goes Home.
+- **Sizes vs `m11-done`:** Home JS 68.8 → 76.6 kB (28.3 gz, +11%): the card is in the main chunk on purpose, so it works when another chunk fails; precache +0.04%; Home still loads no Three.js or engine.
+- **Known limits:** not reachable while the print or settings sheet is open; the report holds the build's name and the browser's identification string; not tried on an iPad or Fire.
+- **Screenshots:** `m12-*`.
 
 ## Blocked
 

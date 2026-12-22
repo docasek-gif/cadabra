@@ -27,6 +27,7 @@ import { formatLength, MM_PER_INCH } from '../model/units';
 import './shapes.css';
 import type { Unit } from '../state/settings';
 import { ModelView } from '../view/ModelView';
+import { ProblemButton } from '../components/ProblemButton';
 import type { Viewer } from '../view/Viewer';
 import {
   BackIcon,
@@ -688,6 +689,7 @@ export function DrawMode({
         </section>
       </div>
 
+      <ProblemButton class="problem-draw" screen="Drawing screen" />
       <p class="draw-tip">
         <InfoIcon size={26} />
         {unit === 'in'
