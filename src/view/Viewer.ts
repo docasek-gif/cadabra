@@ -32,9 +32,11 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Bounds, BuiltModel } from '../engine/core';
 import type { FeatureTree, Vec3 } from '../model/featureTree';
 import { featureBounds } from '../model/geometry';
+import { hasTeenWork, TEEN_BLOCK } from '../model/lockedBlock';
 import type { Unit } from '../state/settings';
 import { vertexColors } from './colorize';
 import type { Ray } from './dragMath';
+import { lockedFaces, type LockedFaces } from './lockedFaces';
 import { proxyGeometry } from './proxies';
 
 export const MODEL_COLOR = '#3cc48d'; // the kid mode "tube" green
@@ -45,6 +47,8 @@ const GRID_MAJOR = '#a9c3e6';
 const GRID_MINOR = '#d5e3f5';
 const SELECT_COLOR = '#1f5fcc';
 const HOLE_COLOR = '#1f5fcc';
+/** Kid mode: what was made in Cadabra Teen (a locked block) is steel grey, not a palette color. */
+export const LOCKED_COLOR = '#93a4bf';
 
 /** Teen mode: calmer colors, closer to real CAD. */
 export type ViewerTheme = 'kid' | 'teen';
@@ -88,6 +92,10 @@ export class Viewer {
   private readonly raycaster = new Raycaster();
   private readonly pickMaterial = new MeshBasicMaterial({ visible: false, side: DoubleSide });
   private shapes: Group | null = null;
+  /** Kid mode: the model's faces that belong to the locked block (made in Cadabra Teen). */
+  private locked: LockedFaces | null = null;
+  private lockedSelected = false;
+  private lockedGlow: Mesh | null = null;
   private renderListeners = new Set<() => void>();
   /** Called when a pointer goes down on the 3D view. Return true to take over the drag (no turning). */
   pointerDownHook: ((e: PointerEvent) => boolean) | null = null;
@@ -250,8 +258,11 @@ export class Viewer {
     this.model = model;
     this.colorTree = colorTree;
     this.disposeModel();
+    this.locked = null;
 
     if (model && model.mesh.triangles.length > 0) {
+      if (this.theme === 'kid' && colorTree && hasTeenWork(colorTree))
+        this.locked = lockedFaces(model.mesh, colorTree);
       const g = new BufferGeometry();
       g.setAttribute('position', new BufferAttribute(model.mesh.vertices, 3));
       g.setAttribute('normal', new BufferAttribute(model.mesh.normals, 3));
@@ -272,6 +283,7 @@ export class Viewer {
           3,
         ),
       );
+      if (this.locked) this.paintLocked(g.getAttribute('color').array as Float32Array);
       g.setIndex(new BufferAttribute(model.mesh.triangles, 1));
       g.computeBoundingSphere();
       this.modelMesh = new Mesh(g, this.modelMaterial);
@@ -287,7 +299,52 @@ export class Viewer {
         this.hasFitted = true;
       }
     }
+    this.rebuildLockedGlow();
     this.rebuildFloor();
+  }
+
+  /** The locked block's own box (kid mode), or null when it has no surface of its own. */
+  get lockedBounds(): Bounds | null {
+    return this.locked?.bounds ?? null;
+  }
+
+  private paintLocked(colors: Float32Array) {
+    const c = new Color(LOCKED_COLOR);
+    const t = this.model!.mesh.triangles;
+    this.locked!.triangles.forEach((mine, i) => {
+      if (!mine) return;
+      for (let k = i * 3; k < i * 3 + 3; k++) colors.set([c.r, c.g, c.b], t[k]! * 3);
+    });
+  }
+
+  /** The locked block, tinted blue while it is selected (like a selected shape). */
+  private rebuildLockedGlow() {
+    if (this.lockedGlow) {
+      this.scene.remove(this.lockedGlow);
+      this.lockedGlow.geometry.dispose();
+      (this.lockedGlow.material as MeshBasicMaterial).dispose();
+      this.lockedGlow = null;
+    }
+    if (!this.lockedSelected || !this.locked?.bounds || !this.model) return;
+    const { vertices, triangles } = this.model.mesh;
+    const mine = triangles.filter((_, k) => this.locked!.triangles[Math.floor(k / 3)] === 1);
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(vertices, 3));
+    g.setIndex(new BufferAttribute(mine, 1));
+    this.lockedGlow = new Mesh(
+      g,
+      new MeshBasicMaterial({
+        color: SELECT_COLOR,
+        transparent: true,
+        opacity: 0.3,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+    );
+    this.lockedGlow.renderOrder = 2;
+    this.scene.add(this.lockedGlow);
   }
 
   /**
@@ -396,15 +453,33 @@ export class Viewer {
     };
   }
 
-  /** Every shape under a screen point, nearest first. */
+  /** Every shape under a screen point, nearest first (kid mode: the locked block too). */
   pickAt(clientX: number, clientY: number): PickHit[] {
     if (!this.shapes) return [];
     this.rayFromClient(clientX, clientY); // sets up the raycaster
     this.scene.updateMatrixWorld();
     const picks = this.shapes.children.filter((o) => o.userData.pick);
-    return this.raycaster
-      .intersectObjects(picks, false)
-      .map((h) => ({ id: String(h.object.userData.id), point: { ...h.point } }));
+    const hits = this.raycaster.intersectObjects(picks, false).map((h) => ({
+      id: String(h.object.userData.id),
+      point: { ...h.point },
+      distance: h.distance,
+    }));
+    const flags = this.locked?.bounds ? this.locked.triangles : null;
+    if (flags && this.modelMesh) {
+      const block = this.raycaster
+        .intersectObject(this.modelMesh, false)
+        .find((h) => h.faceIndex != null && flags[h.faceIndex] === 1);
+      if (block) {
+        // Where a kid shape and the block share a surface, the kid shape is meant.
+        const i = hits.findIndex((h) => h.distance > block.distance + 0.2);
+        hits.splice(i < 0 ? hits.length : i, 0, {
+          id: TEEN_BLOCK,
+          point: { ...block.point },
+          distance: block.distance,
+        });
+      }
+    }
+    return hits.map(({ id, point }) => ({ id, point }));
   }
 
   /**
@@ -414,6 +489,11 @@ export class Viewer {
   setShapes(tree: FeatureTree | null, selectedId: string | null) {
     this.disposeShapes();
     this.shapeBounds = null;
+    if (this.lockedSelected !== (selectedId === TEEN_BLOCK)) {
+      this.lockedSelected = !this.lockedSelected;
+      this.rebuildLockedGlow();
+      this.requestRender();
+    }
     if (!tree) return;
     if (tree.features.length > 0) {
       const all = tree.features.map(featureBounds);
@@ -493,7 +573,9 @@ export class Viewer {
    * Reads the picture right after drawing it, so no special canvas setup is needed.
    */
   countModelPixels(): number {
-    const hidden = [this.grid, this.ground, this.modelEdges, this.shapes].filter((o) => o !== null);
+    const hidden = [this.grid, this.ground, this.modelEdges, this.shapes, this.lockedGlow].filter(
+      (o) => o !== null,
+    );
     hidden.forEach((o) => (o.visible = false));
     this.renderNow();
     const gl = this.renderer.getContext();
@@ -521,7 +603,9 @@ export class Viewer {
   topDownPixels(): { pixels: number; pxPerMm: number } | null {
     const b = this.model?.bounds;
     if (!b) return null;
-    const hidden = [this.grid, this.ground, this.modelEdges, this.shapes].filter((o) => o !== null);
+    const hidden = [this.grid, this.ground, this.modelEdges, this.shapes, this.lockedGlow].filter(
+      (o) => o !== null,
+    );
     hidden.forEach((o) => (o.visible = false));
     const saved = {
       pos: this.camera.position.clone(),
@@ -578,6 +662,8 @@ export class Viewer {
     this.resize.disconnect();
     window.removeEventListener('pointerup', this.enableAgain);
     this.controls.dispose();
+    this.lockedSelected = false;
+    this.rebuildLockedGlow();
     this.disposeModel();
     this.disposeShapes();
     this.disposeFloor();

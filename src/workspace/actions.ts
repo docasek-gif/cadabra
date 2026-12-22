@@ -13,7 +13,7 @@ import {
   type SolidOrHole,
   type Vec3,
 } from '../model/featureTree';
-import { featureBounds, findFreeSpot, snapLength } from '../model/geometry';
+import { featureBounds, findFreeSpot, snapLength, type Box3 } from '../model/geometry';
 import { MM_PER_INCH } from '../model/units';
 import { MAX_SHAPE_NAME } from '../model/repair';
 import { layDown, rotOf, stepRot, straighten, upAfter, type RotAxis } from '../model/rotation';
@@ -65,15 +65,16 @@ function freshShape(kind: TrayKind, name: string, color: string, position: Vec3)
   }
 }
 
-/** Put a new 1 in shape on a free spot of the floor. */
+/** Put a new 1 in shape on a free spot of the floor (`avoid`: the locked block's box). */
 export function addShape(
   tree: FeatureTree,
   kind: TrayKind,
   unit: Unit,
+  avoid?: Box3 | null,
 ): { tree: FeatureTree; id: string } {
   const item = TRAY.find((t) => t.kind === kind)!;
   const probe = freshShape(kind, item.label, item.color, { x: 0, y: 0, z: 0 });
-  const position = findFreeSpot(tree, kind === 'text' ? widest(probe) : IN, unit);
+  const position = findFreeSpot(tree, kind === 'text' ? widest(probe) : IN, unit, avoid);
   const f = freshShape(kind, uniqueName(tree, item.label), item.color, position);
   return { tree: { ...tree, features: [...tree.features, f] }, id: f.id };
 }
@@ -97,10 +98,11 @@ export function copyShape(
   tree: FeatureTree,
   id: string,
   unit: Unit,
+  avoid?: Box3 | null,
 ): { tree: FeatureTree; id: string } | null {
   const f = tree.features.find((x) => x.id === id);
   if (!f) return null;
-  const spot = findFreeSpot(tree, widest(f), unit);
+  const spot = findFreeSpot(tree, widest(f), unit, avoid);
   const copy: Feature = {
     ...structuredClone(f),
     id: newId(),

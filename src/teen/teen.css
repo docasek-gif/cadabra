@@ -138,7 +138,7 @@
   color: #c9d2e0 !important;
   font-weight: 600;
   min-width: 48px;
-  height: 40px;
+  height: 48px;
   border-radius: 6px;
   cursor: pointer;
   padding: 0 10px;
@@ -295,8 +295,7 @@
   font-size: 15px;
   margin: 0 6px 8px;
 }
-.tree-origin,
-.tree-kid {
+.tree-origin {
   color: var(--tw-muted);
   margin: 0 6px 4px;
   min-height: 28px;
@@ -1344,4 +1343,31 @@
 }
 .fail-banner.info {
   max-height: none;
+}
+
+/* Milestone 10: the shapes made in kid mode, in the feature tree and in their own panel. */
+.tree-row.tree-kid {
+  color: var(--tw-ink);
+  flex: none;
+  margin: 0 0 4px;
+  min-height: 48px;
+}
+.tree-row.tree-kid svg {
+  color: var(--tw-muted);
+}
+.kid-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.kid-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+.kid-list small {
+  color: var(--tw-muted);
 }

@@ -111,6 +111,7 @@ import {
   TopPlaneIcon,
   TrimIcon,
 } from './TeenIcons';
+import { KidShapesPanel } from './KidShapesPanel';
 import { TreePanel } from './TreePanel';
 import './teen.css';
 
@@ -150,7 +151,9 @@ type WsMode =
   | { kind: 'next'; sketchId: string }
   | { kind: 'item'; id: string }
   | { kind: 'confirm'; id: string; dependents: string[] }
-  | { kind: 'check' };
+  | { kind: 'check' }
+  /** About the shapes made in kid mode (they are only looked at here). */
+  | { kind: 'kid' };
 
 const PLANE_WORDS: Record<BasePlane, string> = {
   top: 'the Top plane',
@@ -826,7 +829,8 @@ export default function TeenWorkspace({
 
   // Fix 1: a tap on a finished sketch's line picks it; a double-click opens it for editing.
   // Only while nothing else uses taps on the view (picking a plane or a face keeps its taps).
-  const tapsSketches = mode.kind === 'part' || mode.kind === 'item' || mode.kind === 'next';
+  const tapsSketches =
+    mode.kind === 'part' || mode.kind === 'kid' || mode.kind === 'item' || mode.kind === 'next';
   useLayoutEffect(() => {
     if (!viewer || !tapsSketches) return;
     const at = (e: MouseEvent, touch: boolean) =>
@@ -1187,10 +1191,19 @@ export default function TeenWorkspace({
     const was = findItem(tree, mode.draft.id);
     if (JSON.stringify(was) !== JSON.stringify(mode.draft) && work !== tree) editor.change(work);
   };
+  /** The same, but only when it builds (leaving for something unrelated). */
+  const keepWorking = () => {
+    if (!draftError && !draftLost) keepDraft();
+  };
+  /** Kid mode shows the part as it is on screen here, so a step in the panel is kept. */
+  const toKid = () => {
+    keepWorking();
+    onMode('kid');
+  };
   const onFix = (fix: Fix) => {
     track(`fix-it ${fix.key}`);
     if (fix.do === 'undo') editor.undo();
-    else if (fix.do === 'kid') onMode('kid');
+    else if (fix.do === 'kid') toKid();
     else if (fix.do === 'sketch') {
       keepDraft();
       openSketch(fix.id);
@@ -1536,6 +1549,8 @@ export default function TeenWorkspace({
         </aside>
       );
     }
+    if (mode.kind === 'kid' && tree.features.length > 0)
+      return <KidShapesPanel features={tree.features} onKid={toKid} />;
     // Part mode: a short guide.
     return (
       <aside class="side-panel" data-testid="part-panel">
@@ -1625,7 +1640,7 @@ export default function TeenWorkspace({
           </button>
         </div>
         <div class="tw-toggle" role="group" aria-label="Mode">
-          <button type="button" aria-pressed={false} onClick={() => onMode('kid')}>
+          <button type="button" aria-pressed={false} onClick={toKid}>
             Kid
           </button>
           <button type="button" aria-pressed={true}>
@@ -1852,7 +1867,12 @@ export default function TeenWorkspace({
           activeId={activeId}
           editingId={editingId}
           failed={failed}
-          kidCount={tree.features.length}
+          kidActive={mode.kind === 'kid'}
+          onKid={() => {
+            if (mode.kind === 'sketch') finishSketch();
+            keepWorking();
+            setMode({ kind: 'kid' });
+          }}
           onPick={pickItem}
           onOpen={openItem}
           onRollback={(k, key) => {

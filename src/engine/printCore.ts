@@ -3,6 +3,7 @@
 // Node tests run the real kernel. Never throws: problems come back as errors.
 import { measureVolume } from 'replicad';
 import type { Feature, FeatureTree } from '../model/featureTree';
+import { hasTeenWork } from '../model/lockedBlock';
 import { featureBounds, solidAt, type Box3, type Frame } from '../model/geometry';
 import { mulVec, transpose } from '../model/rotation';
 import { inWord, placedWords } from '../model/teenText';
@@ -75,7 +76,8 @@ function turnedBox(b: Box3, turn: Frame | undefined): Box3 {
 /** The solid shape of the build that a separate piece is mostly made of. */
 function featureForBox(tree: FeatureTree, box: Box3, turn?: Frame): string {
   let best = '';
-  let bestOverlap = -1;
+  // With teen steps in the build, a piece that touches no kid shape is the teen's own.
+  let bestOverlap = hasTeenWork(tree) ? 0 : -1;
   for (const f of tree.features) {
     if (f.mode !== 'solid') continue;
     const o = overlapVolume(turnedBox(featureBounds(f), turn), box);

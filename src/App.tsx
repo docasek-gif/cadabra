@@ -74,6 +74,7 @@ export function App() {
   };
   const setMode = (mode: Mode) => {
     track(`mode: ${mode}`);
+    setOpenNotice(null); // the other workspace doesn't show it a second time
     update({ ...settings, mode });
   };
   const setUnit = (unit: Unit) => {
@@ -134,6 +135,7 @@ export function App() {
             drawUnlocked={settings.drawUnlocked}
             notice={openNotice}
             onHome={() => show(null)}
+            onTeen={editor.project.guide ? undefined : () => setMode('teen')}
           />
         )}
       </Suspense>

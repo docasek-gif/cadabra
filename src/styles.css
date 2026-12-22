@@ -1213,6 +1213,25 @@ button:focus-visible {
   gap: 12px;
 }
 
+/* STEP is for CAD programs, not for printing: quieter, under the two print files. */
+.save-row .cad-btn {
+  grid-column: 1 / -1;
+  background: #e8f0fd;
+  color: var(--ink);
+  justify-content: flex-start;
+}
+
+.cad-btn span {
+  display: grid;
+  text-align: left;
+}
+
+.cad-btn small {
+  font-family: system-ui, sans-serif;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
 .save-row .big-btn:disabled {
   opacity: 0.4;
 }
