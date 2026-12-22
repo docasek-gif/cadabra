@@ -10,9 +10,12 @@
 // Typing a size adds one rule and moves the points that rule frees up: the group that was
 // drawn first stays put and the rest moves (so a rectangle grows away from its first
 // corner). A size that is already fixed by the others is refused (no over-sizing), so the
-// rules never fight. A slanted line keeps its angle when its length is typed (angles are
-// Milestone 11, with full constraints).
+// rules never fight. A slanted line keeps its angle when its length is typed.
+//
+// Milestone 11: a sketch with parallel, perpendicular, equal or angle constraints is placed by
+// the small solver in `sketchRules.ts` instead (`needsSolver`); everything else stays here.
 import { dist2, pointMap, type PointMap } from './sketchGeom';
+import { Decided, needsSolver, placeByRules } from './sketchRules';
 import {
   ORIGIN_ID,
   type P2,
@@ -105,7 +108,7 @@ export function buildGroups(sk: SketchItem, pts: PointMap = pointMap(sk)): AxisS
   const s: AxisState = { x: new Groups(), y: new Groups(), status: new Map() };
   const at = (id: string): P2 | undefined => pts.get(id);
   for (const c of sk.cons) {
-    if (c.t !== 'h' && c.t !== 'v') continue; // Milestone 11 kinds: kept, not used yet
+    if (c.t !== 'h' && c.t !== 'v') continue; // the other kinds: sketchRules.ts
     const l = c.e ? lineOf(sk, c.e) : null;
     if (!l || !at(l.a) || !at(l.b)) continue;
     (c.t === 'h' ? s.y : s.x).link(l.a, l.b, 0);
@@ -173,7 +176,7 @@ export function usedPoints(sk: SketchItem): string[] {
   return sk.points.map((p) => p.id).filter((id) => used.has(id));
 }
 
-export type SolveFailure = 'conflict' | 'arc' | 'short' | 'far' | 'bad';
+export type SolveFailure = 'conflict' | 'arc' | 'short' | 'far' | 'bad' | 'spoiled';
 
 export const SOLVE_MESSAGES: Record<SolveFailure, string> = {
   conflict: "That size doesn't fit with the sizes you already set.",
@@ -181,6 +184,8 @@ export const SOLVE_MESSAGES: Record<SolveFailure, string> = {
   short: 'That would shrink a line to nothing.',
   far: 'That would put part of the sketch too far away.',
   bad: "That size can't be used.",
+  spoiled:
+    'That would make the shape fold over or cross itself. Drag its corners closer to the shape you want, then try again.',
 };
 
 export type SolveResult = { ok: true; sketch: SketchItem } | { ok: false; reason: SolveFailure };
@@ -190,6 +195,7 @@ export type SolveResult = { ok: true; sketch: SketchItem } | { ok: false; reason
  * free stay where they are (each free group keeps its earliest-drawn point in place).
  */
 export function solveSketch(sk: SketchItem): SolveResult {
+  if (needsSolver(sk)) return solveByRules(sk);
   const pts = pointMap(sk);
   const g = buildGroups(sk, pts);
   for (const st of g.status.values())
@@ -223,6 +229,17 @@ export function solveSketch(sk: SketchItem): SolveResult {
     }
   }
 
+  return finish(sk, next);
+}
+
+/** The same, always with the Milestone 11 solver (it can turn lines that have a size). */
+export function solveByRules(sk: SketchItem, strict = false): SolveResult {
+  const r = placeByRules(sk, strict);
+  return r.ok ? finish(sk, r.points) : r;
+}
+
+/** Put the points in their new places and check that every line, arc and circle still works. */
+export function finish(sk: SketchItem, next: PointMap): SolveResult {
   const radius = new Map<string, number>();
   for (const d of sk.dims) if (d.t === 'r') radius.set(d.e, d.v);
 
@@ -284,19 +301,50 @@ export interface SketchStatus {
   /** Is this point's x / y pinned to the origin by the sizes? */
   xFixed: (id: string) => boolean;
   yFixed: (id: string) => boolean;
+  /** Is the distance between two points decided, across (0) or up/down (1)? */
+  gapFixed: (a: string, b: string, axis: 0 | 1) => boolean;
+}
+
+/** What the rules decide: the same questions for both ways of solving. */
+interface Known {
+  gap: (a: string, b: string, axis: 0 | 1) => boolean;
+  length: (e: SkLine) => boolean;
+  /** Free groups on each axis (or free numbers) among these points. */
+  free: (used: string[]) => number;
+}
+
+function knownByGroups(sk: SketchItem): Known {
+  const g = buildGroups(sk);
+  const of = (axis: 0 | 1) => (axis === 0 ? g.x : g.y);
+  const gap: Known['gap'] = (a, b, axis) => a === b || of(axis).same(a, b);
+  return {
+    gap,
+    length: (e) => gap(e.a, e.b, 0) && gap(e.a, e.b, 1),
+    free: (used) => {
+      let n = 0;
+      for (const axis of [0, 1] as const) {
+        const roots = new Set<string>();
+        for (const id of used) if (!gap(id, ORIGIN_ID, axis)) roots.add(of(axis).find(id)[0]);
+        n += roots.size;
+      }
+      return n;
+    },
+  };
+}
+
+function knownByRules(sk: SketchItem): Known {
+  const d = new Decided(sk, true);
+  return {
+    gap: (a, b, axis) => d.gap(a, b, axis),
+    length: (e) => d.length(e.id),
+    free: (used) => d.free(used),
+  };
 }
 
 export function sketchStatus(sk: SketchItem): SketchStatus {
-  const g = buildGroups(sk);
-  const used = usedPoints(sk);
-  const xFixed = (id: string) => id === ORIGIN_ID || g.x.same(id, ORIGIN_ID);
-  const yFixed = (id: string) => id === ORIGIN_ID || g.y.same(id, ORIGIN_ID);
-  const freeX = new Set<string>();
-  const freeY = new Set<string>();
-  for (const id of used) {
-    if (!xFixed(id)) freeX.add(g.x.find(id)[0]);
-    if (!yFixed(id)) freeY.add(g.y.find(id)[0]);
-  }
+  const known = needsSolver(sk) ? knownByRules(sk) : knownByGroups(sk);
+  const xFixed = (id: string) => known.gap(id, ORIGIN_ID, 0);
+  const yFixed = (id: string) => known.gap(id, ORIGIN_ID, 1);
   const radiusSet = new Set(sk.dims.filter((d) => d.t === 'r').map((d) => d.e));
   const lengthFixed = new Set<string>();
   const under = new Set<string>();
@@ -305,7 +353,7 @@ export function sketchStatus(sk: SketchItem): SketchStatus {
   let arcs = 0;
   for (const e of sk.entities) {
     if (e.t === 'line') {
-      if (g.x.same(e.a, e.b) && g.y.same(e.a, e.b)) lengthFixed.add(e.id);
+      if (known.length(e)) lengthFixed.add(e.id);
       else lines++;
     }
     const ends = e.t === 'circle' ? [e.c] : [e.a, e.b];
@@ -315,7 +363,7 @@ export function sketchStatus(sk: SketchItem): SketchStatus {
     if (e.t === 'arc' && !sized) arcs++;
     if (!placed || !sized) under.add(e.id);
   }
-  const missing = freeX.size + freeY.size + circles + arcs;
+  const missing = known.free(usedPoints(sk)) + circles + arcs;
   let hint = '';
   if (missing > 0) {
     if (lines > 0) hint = lines === 1 ? "set the line's length" : 'set the lengths of the lines';
@@ -323,5 +371,5 @@ export function sketchStatus(sk: SketchItem): SketchStatus {
     else if (arcs > 0) hint = arcs === 1 ? "set the arc's radius" : "set the arcs' radii";
     else hint = 'set how far it is from the origin';
   }
-  return { missing, hint, under, lengthFixed, radiusSet, xFixed, yFixed };
+  return { missing, hint, under, lengthFixed, radiusSet, xFixed, yFixed, gapFixed: known.gap };
 }

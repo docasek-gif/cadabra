@@ -7,7 +7,7 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 **Done:** Milestones 1–8 (tags `m2-done` … `m8-done`), Polish 1 (`polish1a-done` … `polish1-done`), the Linux CI fix, and Fix pass 1 (`fix1-done`; see "Fix pass 1" below). All merged into `main` locally. Nothing from these has been pushed.
 
-**Milestones 9 and 10 are done** (`m9-done`, `m10-done`, merged into `main` locally, not pushed; see below). The owner said to start on 2026-12-21. **Next: M11, M12**, straight through. The plan below replaces all earlier stop rules.
+**Milestones 9, 10 and 11 are done** (`m9-done`, `m10-done`, `m11-done`, merged into `main` locally, not pushed; see below). The owner said to start on 2026-12-21. **Next: M12**, then the final 5x browser pass and the report. The plan below replaces all earlier stop rules.
 
 ### Owner's plan for the rest of the build (Monday 2026-12-21)
 
@@ -262,6 +262,7 @@ M6 review: the first hand-in passed every test but its screenshot showed letters
 - M9: starting sizes 0.125 in or 3 mm (shell walls 2 mm in mm mode); the toolbar wraps to a second row on narrow windows; Fit and Shortcuts moved to the tabs row.
 - M10: one `opus` agent; nothing new is stored and versions stay 1 (details under "Milestone 10").
 - M10: unit tests now run on half the threads (`maxWorkers: '50%'` in `vitest.config.ts`): an M9 kernel test took 1.2 s alone but up to 5 s with the whole suite, and failed 2 of 6 runs. No test or time limit was changed; total time is the same.
+- M11: one `opus` agent; a small numeric solver only where the old per-axis sizing cannot express the rule, so existing sketches behave as before (details under "Milestone 11").
 - M3: crash journal in localStorage on top of IndexedDB, because IndexedDB saves finish after the tap and an iPad can kill the app in between.
 - M3: undo history limited to 100 steps, to keep each autosave small and fast.
 - M3: project files use the `.cadabra` extension and the file picker accepts any file, because iPadOS disables files with extensions it doesn't know when a filter is set.
@@ -455,6 +456,19 @@ Branch `milestone-10-modes` (`opus`). Coordinator's gate on `df699e0`: lint, typ
 - **Sizes vs `m9-done`:** first download 7.326 → 7.330 MiB gzip; Home unchanged; kid `Workspace` +3 kB; `TeenWorkspace` +1.3 kB; engine start and pencil cup unchanged.
 - **Screenshots:** `m10-*`.
 - **Owner should try:** STEP of the pencil cup, a word with an 8 and a teen part in Fusion or Solid Edge (size in mm, round walls); Teen → Kid (add a shape and a hole) → Teen; whether the 8-year-old understands the lock and an accidental "Teen" tap; on the iPad.
+
+## Milestone 11: light sketch constraints
+
+Branch `milestone-11-constraints` (`opus`). Coordinator's gate on `0bba259`: lint, typecheck, prettier, 903 unit (62 files), build, browser suite 274/274 twice with a clean exit; existing tests: 0 lines removed; screenshots compared.
+
+- **What:** teen "Constrain" tool (K): horizontal, vertical, angle, parallel, perpendicular, equal; marks on the sketch and a removable list; clashes and decided lines explained in plain words. All in the existing `cons` list; versions stay 1.
+- **Solver** (`model/sketchRules.ts`, own, deterministic, no dependency): runs only when a constraint is added, when a sketch already has the new kinds, or where a length used to be refused; flips or crossings are refused. Opening a sketch never moves it. Also `sketchCons.ts`, `sketchNames.ts`, `teen/ConstraintCard.tsx`, `ConstraintBadges.tsx`.
+- **M10 bug fixed here:** the "Open in Cadabra Teen?" card could miss a very quick Escape (`useLayoutEffect`).
+- **Gate note:** one e2e run passed all 274 tests but Playwright never exited (a WebKit worker hung at shutdown) and was stopped after 80 minutes; the re-run exited cleanly. Give long runs `-- --global-timeout=480000` and a tool time limit.
+- **Known limits:** straight lines only, up to 300 constraints; some valid combinations are refused if the shape would have to change a lot ("drag the corners closer"); origin-distance tags of two small shapes can overlap (since M8); not tried on a tablet.
+- **Sizes vs `m10-done`:** precache +0.13% raw; `TeenWorkspace` 147.4 → 176.8 kB (59.6 gz); Home, kid and engine unchanged.
+- **Screenshots:** `m11-*`.
+- **Owner should try:** make an uneven 4-sided shape a rectangle with Constrain; set 80 degrees and drag a corner; press Equal on two different typed lengths and follow the message; tapping lines on the iPad.
 
 ## Blocked
 

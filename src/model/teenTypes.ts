@@ -54,11 +54,19 @@ export type SkArc = {
 export type SkCircle = { id: string; t: 'circle'; c: string; r: number };
 export type SkEntity = SkLine | SkArc | SkCircle;
 
-/** M8 writes horizontal ('h') and vertical ('v') lines. Unknown kinds are kept but ignored. */
+/**
+ * A rule for one line or two. M8: 'h' / 'v' = a line is kept flat / upright. M11: 'par', 'perp'
+ * and 'eq' = line `f` is parallel to, square to, or as long as line `e`; 'ang' = the angle `v`
+ * (degrees, between 0 and 180) of line `e` from flat, or between `e` and `f`; `r`: the last
+ * line is read from its end to its start for that angle. Unknown kinds are kept but ignored.
+ */
 export interface SkConstraint {
   id: string;
   t: string;
   e?: string;
+  f?: string;
+  v?: number;
+  r?: boolean;
 }
 
 /** A size the teen typed. 'len' = a line's length, 'r' = radius (a circle shows its diameter),
