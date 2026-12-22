@@ -5,6 +5,33 @@ Plan: `docs/SPEC.md`. Screen designs: `docs/mockups/`.
 
 ## Current milestone
 
+**All planned milestones (1–12) are built. STOP: nothing more starts without the owner's go-ahead.**
+
+### Final report (2026-12-21)
+
+Final check on the finished app: the browser suite five times in a row, 290/290 each (Chromium and WebKit on Windows). Lint, typecheck, 912 unit tests and build were green at the M12 merge.
+
+**What works (new since Fix pass 1):**
+
+- Teen mode can round, slant and hollow (fillet, chamfer, shell), drill holes with screw heads, repeat and mirror them, and add raised or cut-in text. When a step fails it says why and offers a fix.
+- Kid and teen mode switch both ways on the same build. Teen work shows as a locked block in kid mode.
+- Both modes can save STEP files, as well as STL and 3MF.
+- Teen sketches have horizontal, vertical, angle, parallel, perpendicular and equal rules.
+- A "Something went wrong" button saves a report file on the device. Nothing is sent anywhere.
+
+**Blocked:** nothing.
+
+**Not proven yet (only you can check):**
+
+1. Print on the P1S: the pencil cup, a raised name and a cut name.
+2. Open a STEP file in Fusion or Solid Edge; check size in mm and round walls (try a word with an 8 too).
+3. On the iPad: picking edges and lines with a finger, switching modes, Save STEP, Save report.
+4. With the kids: does the 8-year-old understand the locked block, and what the "!" bubble button is for?
+5. Break things on purpose in teen mode and see whether the fix-it hints make sense.
+6. The older owner checks below ("Still for the owner") still stand.
+
+**Known limits:** listed under each milestone below.
+
 **Done:** Milestones 1–8 (tags `m2-done` … `m8-done`), Polish 1 (`polish1a-done` … `polish1-done`), the Linux CI fix, and Fix pass 1 (`fix1-done`; see "Fix pass 1" below). All merged into `main` locally. Nothing from these has been pushed.
 
 **Milestones 9–12 are done** (`m9-done` … `m12-done`, merged into `main`; see below). **Owner update 2026-12-21 (replaces "do not push" below):** after M12 and a green final 5x browser pass, push `main` and the tags `fix1-done`, `m9-done` … `m12-done` to origin (no force, no work branches), watch the GitHub run and say whether it passed and the live site updated; if GitHub fails, report and stop without fixing. The plan below replaces all earlier stop rules.
