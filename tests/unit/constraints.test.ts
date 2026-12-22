@@ -6,6 +6,7 @@ import {
   angleNowOf,
   clashWith,
   conOn,
+  looseAngles,
   parseAngle,
   removeCon,
   setAngle,
@@ -465,6 +466,17 @@ describe('living with constraints', () => {
     sk = ok(setAngle(sk, 80, 'e1', 'e2'));
     const bad = { ...sk, cons: [...sk.cons, { id: 'cX', t: 'ang', e: 'e3', f: 'e4', v: 30 }] };
     expect(clashWith(bad, 'cX').length).toBeGreaterThan(1);
+  });
+  test('angles that only follow the drawing are counted, until they are typed', () => {
+    let sk = uneven();
+    for (const e of ['e1', 'e2', 'e3', 'e4']) sk = size(sk, e, Math.round(len(sk, e)));
+    sk = ok(setDim(sk, { t: 'dx', a: ORIGIN_ID, b: 'p1' }, 5));
+    sk = ok(setDim(sk, { t: 'dy', a: ORIGIN_ID, b: 'p1' }, 5));
+    expect([sketchStatus(sk).missing, looseAngles(sk)]).toEqual([0, 2]);
+    sk = ok(addCon(sk, 'h', 'e1'));
+    expect(looseAngles(sk)).toBe(1);
+    sk = ok(setAngle(sk, 80, 'e1', 'e2'));
+    expect([sketchStatus(sk).missing, looseAngles(sk)]).toEqual([0, 0]);
   });
   test('typed angles', () => {
     expect(['60', ' 22.5° ', '45 deg', '7,5', '.5'].map(parseAngle)).toEqual([

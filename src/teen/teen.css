@@ -1430,6 +1430,7 @@
   margin-bottom: 8px !important;
 }
 .con-act {
+  align-self: stretch;
   display: flex;
   gap: 6px;
 }

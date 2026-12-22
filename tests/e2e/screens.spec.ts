@@ -1404,6 +1404,30 @@ test('M11 teen: a rectangle and a tilted shape with every kind of mark', async (
   await page.screenshot(shot('m11-marks'));
 });
 
+test('M11 teen: fully sized, and a line the rules decide', async ({ page }) => {
+  let sk = m11Bracket();
+  for (const [e, v] of [
+    ['e2', 1.2],
+    ['e6', 1],
+  ] as const)
+    sk = f1Ok(setDim(sk, { t: 'len', e }, v * F1_IN)).sketch;
+  for (const [b, x, y] of [
+    ['p1', 2.4, 0.2],
+    ['p5', 0.2, 0.2],
+  ] as const) {
+    sk = f1Ok(setDim(sk, { t: 'dx', a: 'O', b }, x * F1_IN)).sketch;
+    sk = f1Ok(setDim(sk, { t: 'dy', a: 'O', b }, y * F1_IN)).sketch;
+  }
+  await f1Open(page, 'Bracket', teenTree(sk));
+  await page.getByTestId('tree-s1').click();
+  await page.getByTestId('edit-sketch').click();
+  await m9Still(page);
+  await m11Tap(page, 'e1');
+  await expect(page.getByTestId('size-why')).toBeVisible();
+  await m9Still(page);
+  await page.screenshot(shot('m11-decided'));
+});
+
 function m11Bracket() {
   let sk = newSketch('s1', 'Sketch 1', BASE_PLANES.top, { base: 'top' });
   const at = (x: number, y: number) => ({ at: [x * F1_IN, y * F1_IN] as [number, number] });

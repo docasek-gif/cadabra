@@ -22,19 +22,47 @@ export interface AngleTag {
   at: Spot;
 }
 
-const STEP = 21;
+/** Half the width of a mark; angle tags are as wide as their text. */
+const MARK = 9;
+const TAG_HALF_HEIGHT = 12;
+const GAP = 4;
 
-/** Beside the size tag in the middle of the line, or above it when the line is short. */
-function spotOn(a: Spot, b: Spot, tagHalf: number, i: number): Spot {
+/**
+ * Puts marks along one line, one after the other: from the size tag in the middle toward one
+ * end, then toward the other end, then (a short line) stacked beside it.
+ */
+function spotsOn(a: Spot, b: Spot, tagHalf: number): (half: number) => Spot {
   const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
   const u = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
-  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-  const clear = tagHalf > 0 ? Math.abs(u.x) * tagHalf + Math.abs(u.y) * 12 + 14 : 0;
-  const along = clear + i * STEP;
-  if (along + 14 <= len / 2) return { x: mid.x + u.x * along, y: mid.y + u.y * along };
   const n = u.x > 0 || (u.x === 0 && u.y > 0) ? { x: u.y, y: -u.x } : { x: -u.y, y: u.x };
-  const off = tagHalf > 0 ? Math.abs(n.x) * tagHalf + Math.abs(n.y) * 12 + 14 : 0;
-  return { x: mid.x + n.x * off + u.x * i * STEP, y: mid.y + n.y * off + u.y * i * STEP };
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const high = (half: number) => (half === MARK ? MARK : TAG_HALF_HEIGHT);
+  /** How far along `d` two boxes must be apart not to touch (they are never turned). */
+  const apart = (d: Spot, one: number, two: number) =>
+    Math.min(
+      (one + two + GAP) / (Math.abs(d.x) || 1e-9),
+      (high(one) + high(two) + GAP) / (Math.abs(d.y) || 1e-9),
+    );
+  const ways = [
+    { d: u, room: len / 2 },
+    { d: { x: -u.x, y: -u.y }, room: len / 2 },
+    { d: n, room: Infinity },
+  ].map((w) => ({ ...w, at: 0, half: tagHalf }));
+  return (half) => {
+    if (ways[0]!.half === 0) {
+      // Nothing in the middle yet.
+      for (const w of ways) w.half = half;
+      return mid;
+    }
+    for (const w of ways) {
+      const at = w.at + apart(w.d, w.half, half);
+      if (at + Math.abs(w.d.x) * half + Math.abs(w.d.y) * high(half) + 5 > w.room) continue;
+      w.at = at;
+      w.half = half;
+      return { x: mid.x + w.d.x * at, y: mid.y + w.d.y * at };
+    }
+    return mid;
+  };
 }
 
 /** Where every mark goes. `tagHalf`: half the width of the size tag on a line (0 = none). */
@@ -47,14 +75,16 @@ export function placeBadges(
   const angles: AngleTag[] = [];
   const lines = new Map<string, SkLine>();
   for (const e of sketch.entities) if (e.t === 'line') lines.set(e.id, e);
-  const count = new Map<string, number>();
-  const next = (line: SkLine): Spot | null => {
-    const a = screen(line.a);
-    const b = screen(line.b);
-    if (!a || !b) return null;
-    const i = count.get(line.id) ?? 0;
-    count.set(line.id, i + 1);
-    return spotOn(a, b, tagHalf(line.id), i);
+  const rows = new Map<string, (half: number) => Spot>();
+  const next = (line: SkLine, half: number): Spot | null => {
+    let row = rows.get(line.id);
+    if (!row) {
+      const a = screen(line.a);
+      const b = screen(line.b);
+      if (!a || !b) return null;
+      rows.set(line.id, (row = spotsOn(a, b, tagHalf(line.id))));
+    }
+    return row(half);
   };
   for (const c of sketch.cons) {
     if (!(c.t === 'h' || c.t === 'v' || isRuleKind(c.t))) continue;
@@ -63,7 +93,7 @@ export function placeBadges(
     if (!e) continue;
     if (c.t !== 'ang') {
       for (const l of f ? [e, f] : [e]) {
-        const at = next(l);
+        const at = next(l, MARK);
         if (at) badges.push({ key: `${c.id}-${l.id}`, t: c.t, at });
       }
       continue;
@@ -85,8 +115,9 @@ export function placeBadges(
       angles.push({ id: c.id, text, at: { x: o.x + (m.x / l) * 44, y: o.y + (m.y / l) * 34 } });
       continue;
     }
-    const at = next(f ?? e);
-    if (at) angles.push({ id: c.id, text: `∠ ${text}`, at: { x: at.x, y: at.y } });
+    const long = `∠ ${text}`;
+    const at = next(f ?? e, (long.length * 7.4 + 16) / 2);
+    if (at) angles.push({ id: c.id, text: long, at });
   }
   return { badges, angles };
 }
