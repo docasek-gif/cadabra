@@ -22,7 +22,7 @@ import { wordOutlines } from './letters';
 import { MESSAGES, type FeatureError } from '../model/validate';
 import { validateTreeFull } from '../model/validateContent';
 import { validateTeenFull } from '../model/teenValidate';
-import { teenItems } from '../model/teenTree';
+import { rollbackOf, rolledBackTo, teenItems } from '../model/teenTree';
 import { featureHeight, shapeFrame, type Frame } from '../model/geometry';
 import { mulVec, rotMatrix, rotOf, type Rot } from '../model/rotation';
 import { applyTeen } from './teenCore';
@@ -53,7 +53,8 @@ export interface BuiltModel {
 }
 
 export type BuildResult =
-  | { ok: true; model: BuiltModel }
+  /** `skipped`: teen steps left out because they can't be built (kid mode, `skipBroken`). */
+  | { ok: true; model: BuiltModel; skipped?: FeatureError[] }
   /** `fallback`: teen mode's part built up to just before the first broken feature, shown
    * only when there is no earlier good model on screen (for example right after opening). */
   | { ok: false; errors: FeatureError[]; fallback?: BuiltModel };
@@ -401,10 +402,40 @@ export function buildShape(tree: FeatureTree, opts: { keepPartial?: boolean } = 
   }
 }
 
+export interface SkipOptions {
+  /**
+   * Kid mode: a teen step that can't be built must not stop the child's own shapes from
+   * showing and printing. The part is then built as if the rollback bar stood just before that
+   * step (kid holes still cut last), and `skipped` says what went wrong.
+   */
+  skipBroken?: boolean;
+}
+
+/** `buildShape`, leaving out teen steps that can't be built when `skipBroken` is set. */
+export function buildWhatWorks(
+  tree: FeatureTree,
+  opts: SkipOptions & { keepPartial?: boolean } = {},
+): ShapeResult & { skipped?: FeatureError[] } {
+  if (!opts.skipBroken) return buildShape(tree, opts);
+  const skipped: FeatureError[] = [];
+  let t = tree;
+  for (;;) {
+    const r = buildShape(t);
+    if (r.ok) return skipped.length > 0 ? { ...r, skipped } : r;
+    const order = teenItems(t).map((x) => x.id);
+    const at = r.errors.map((e) => order.indexOf(e.featureId)).filter((i) => i >= 0);
+    const first = Math.min(...at);
+    // Not a teen step's fault (or the bar can't go any higher): an ordinary failure.
+    if (!(first < rollbackOf(t))) return r;
+    skipped.unshift(...r.errors.filter((e) => order.includes(e.featureId)));
+    t = rolledBackTo(t, first);
+  }
+}
+
 /** Feature tree in, model or a list of problems out. Never throws. */
-export function buildTree(tree: FeatureTree): BuildResult {
+export function buildTree(tree: FeatureTree, opts: SkipOptions = {}): BuildResult {
   const started = performance.now();
-  const built = buildShape(tree, { keepPartial: true });
+  const built = buildWhatWorks(tree, { ...opts, keepPartial: true });
   if (!built.ok) {
     const partial = built.partial;
     if (!partial) return { ok: false, errors: built.errors };
@@ -417,7 +448,8 @@ export function buildTree(tree: FeatureTree): BuildResult {
     }
   }
   try {
-    return { ok: true, model: toModel(built.shape, started) };
+    const model = toModel(built.shape, started);
+    return built.skipped ? { ok: true, model, skipped: built.skipped } : { ok: true, model };
   } catch (e) {
     return { ok: false, errors: [unexpected(e)] };
   } finally {

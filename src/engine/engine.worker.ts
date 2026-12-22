@@ -98,20 +98,22 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
   if (!(await ready)) return;
   await ensureFont(msg.tree);
   if (msg.type === 'build') {
-    const result = buildTree(msg.tree);
+    const result = buildTree(msg.tree, { skipBroken: msg.skipBroken });
     // Hand the mesh arrays over instead of copying them.
     const transfer = result.ok
       ? Object.values(result.model.mesh).map((a: Float32Array | Uint32Array) => a.buffer)
       : [];
     send({ type: 'built', id: msg.id, result, heapBytes: heapBytes() }, transfer);
   } else if (msg.type === 'check') {
-    const result = analyzeTree(msg.tree, msg.bed);
+    const result = analyzeTree(msg.tree, msg.bed, { skipBroken: msg.skipBroken });
     const transfer = result.ok
       ? [result.preview.vertices.buffer, result.preview.triangles.buffer]
       : [];
     send({ type: 'checked', id: msg.id, result }, transfer);
   } else if (msg.type === 'export') {
-    const result = exportTree(msg.tree, msg.bed, msg.format, msg.title);
+    const result = exportTree(msg.tree, msg.bed, msg.format, msg.title, {
+      skipBroken: msg.skipBroken,
+    });
     send({ type: 'exported', id: msg.id, result }, result.ok ? [result.bytes.buffer] : []);
   } else if (msg.type === 'topo') {
     send({ type: 'topo', id: msg.id, result: partTopo(msg.tree) });

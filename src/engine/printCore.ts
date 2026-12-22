@@ -13,7 +13,8 @@ import type { PieceFact, PrintAnalysis, ThinSpot } from '../print/rules';
 import { MIN_WALL_MM, WALL_SLACK_MM } from '../print/rules';
 import type { BedVolume } from '../print/mesh';
 import { LETTER_STROKE_RATIO } from '../model/text';
-import { buildShape, describeKernelError, isEmpty } from './core';
+import { buildWhatWorks, describeKernelError, isEmpty, type SkipOptions } from './core';
+import { shapeOnBed, writeStep } from './stepExport';
 
 /** Coarser than the screen, much finer than a printer: only used for measuring. */
 const CHECK_MESH = { tolerance: 0.1, angularTolerance: 0.3 };
@@ -23,9 +24,10 @@ const EXPORT_MESH = { tolerance: 0.02, angularTolerance: 0.1 };
 export type AnalyzeResult =
   { ok: true; analysis: PrintAnalysis; preview: TriMesh } | { ok: false; errors: FeatureError[] };
 
-export type ExportFormat = 'stl' | '3mf';
+export type ExportFormat = 'stl' | '3mf' | 'step';
 
 export type ExportResult =
+  /** `triangleCount` is 0 for STEP: that file has exact surfaces, no triangles. */
   | { ok: true; format: ExportFormat; bytes: Uint8Array; triangleCount: number }
   | { ok: false; empty: boolean; errors: FeatureError[] };
 
@@ -232,8 +234,12 @@ export function findThinWalls(
 }
 
 /** Measure a build for the printability check. Never throws. */
-export function analyzeTree(tree: FeatureTree, bed: BedVolume): AnalyzeResult {
-  const built = buildShape(tree);
+export function analyzeTree(
+  tree: FeatureTree,
+  bed: BedVolume,
+  opts: SkipOptions = {},
+): AnalyzeResult {
+  const built = buildWhatWorks(tree, opts);
   if (!built.ok) return built;
   const shape = built.shape;
   const emptyResult: AnalyzeResult = {
@@ -296,6 +302,7 @@ export function analyzeTree(tree: FeatureTree, bed: BedVolume): AnalyzeResult {
         pieces,
         thin: findThinWalls(tree, raw, undefined, built.turn),
         biggestFeatureId: biggestSolid(tree),
+        ...(built.skipped ? { missing: true } : {}),
       },
       preview: placed.mesh,
     };
@@ -306,19 +313,24 @@ export function analyzeTree(tree: FeatureTree, bed: BedVolume): AnalyzeResult {
   }
 }
 
-/** Make the bytes of an STL or 3MF file for a build. Never throws. */
+/** Make the bytes of an STL, 3MF or STEP file for a build. Never throws. */
 export function exportTree(
   tree: FeatureTree,
   bed: BedVolume,
   format: ExportFormat,
   title: string,
+  opts: SkipOptions = {},
 ): ExportResult {
-  const built = buildShape(tree);
+  const built = buildWhatWorks(tree, opts);
   if (!built.ok) return { ok: false, empty: false, errors: built.errors };
-  const shape = built.shape;
+  let shape = built.shape;
   if (!shape) return { ok: false, empty: true, errors: [] };
   try {
     if (isEmpty(shape)) return { ok: false, empty: true, errors: [] };
+    if (format === 'step') {
+      shape = shapeOnBed(shape, bed);
+      return { ok: true, format, bytes: writeStep(shape, title), triangleCount: 0 };
+    }
     const { mesh } = prepareForPrint(toTriMesh(shape.mesh(EXPORT_MESH)), bed);
     if (mesh.triangles.length === 0) return { ok: false, empty: true, errors: [] };
     const bytes = format === 'stl' ? writeStl(mesh) : write3mf(mesh, title);

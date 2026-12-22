@@ -31,7 +31,11 @@ interface Props {
   onClose: () => void;
 }
 
-const MIME: Record<ExportFormat, string> = { stl: 'model/stl', '3mf': 'model/3mf' };
+const MIME: Record<ExportFormat, string> = {
+  stl: 'model/stl',
+  '3mf': 'model/3mf',
+  step: 'model/step',
+};
 
 /** The model seen from above on the plate. */
 function PlatePreview({ printer, preview }: { printer: PrinterPreset; preview: TriMesh | null }) {
