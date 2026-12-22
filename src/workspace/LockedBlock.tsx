@@ -1,6 +1,6 @@
 // The locked block in kid mode (Milestone 10): what was made in Cadabra Teen. A lock over it in
 // the view, its own panel instead of sizes and colors, short notes, and the way to Cadabra Teen.
-import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { Viewer } from '../view/Viewer';
 import { LockIcon, WarnIcon } from '../components/Icons';
 import './locked.css';
@@ -157,7 +157,7 @@ export function LockNote({
 /** Asked before leaving kid mode, so a young child who taps it by accident stays put. */
 export function TeenDoor({ onGo, onStay }: { onGo: () => void; onStay: () => void }) {
   const stay = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     stay.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onStay();
