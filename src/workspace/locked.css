@@ -1,0 +1,116 @@
+/* Milestone 10: the locked block (made in Cadabra Teen) and the way to Cadabra Teen. */
+.lock-badge {
+  position: absolute;
+  left: -26px;
+  top: -64px;
+  width: 52px;
+  height: 52px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #44577a;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 0 rgb(21 43 77 / 0.25);
+}
+.lock-badge[aria-pressed='true'] {
+  background: #205fcc;
+}
+.chip-locked {
+  border-color: #93a4bf;
+}
+.chip-locked .chip-lock {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #44577a;
+  color: #fff;
+}
+.chip-locked.missing .chip-lock {
+  background: #fff1e8;
+  color: #9a3d00;
+}
+.locked-props {
+  text-align: center;
+  align-items: center;
+  font-size: 1.1rem;
+}
+.locked-props p {
+  margin: 0;
+}
+.locked-pic {
+  width: 88px;
+  height: 88px;
+  margin-top: 8px;
+  border-radius: 28px;
+  background: #44577a;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.locked-by {
+  font-weight: 700;
+}
+.locked-missing {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: #fff1e8;
+  color: #9a3d00;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.locked-missing svg,
+.lock-note > svg {
+  flex: none;
+}
+.locked-props .big-btn {
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 12px;
+  line-height: 1.15;
+}
+.lock-note {
+  width: max-content;
+}
+.lock-note.at-top {
+  top: 14px;
+  transform: translate(-50%, 0);
+  border-color: #f0a36b;
+  font-size: 1.05rem;
+}
+.lock-note-btns {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+@media (max-width: 1000px) {
+  .lock-note-btns {
+    flex-wrap: wrap;
+    flex: 0 1 auto;
+    justify-content: flex-end;
+  }
+}
+.teen-door p {
+  margin: 0;
+  font-size: 1.2rem;
+}
+.kid-word {
+  padding: 2px 12px;
+  border-radius: 999px;
+  background: #205fcc;
+  color: #fff;
+}
+.teen-door .big-btn {
+  min-height: 64px;
+}
+.stay-btn {
+  background: #e8f0fd;
+  color: var(--ink);
+}

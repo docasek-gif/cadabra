@@ -7,6 +7,7 @@ import { planeTag } from '../model/sketchPlanes';
 import { rollbackOf, teenItems } from '../model/teenTree';
 import type { TeenItem } from '../model/teenTypes';
 import { ItemIcon } from './TeenIcons';
+import { LockIcon } from '../components/Icons';
 
 interface Props {
   tree: FeatureTree;
@@ -15,8 +16,10 @@ interface Props {
   editingId: string | null;
   /** Items the engine could not build. */
   failed: Set<string>;
-  /** Kid shapes in this build (shown as one row; they are edited in kid mode). */
-  kidCount: number;
+  /** The panel about the shapes made in kid mode is open. */
+  kidActive: boolean;
+  /** Show the shapes made in kid mode (they are changed there, not here). */
+  onKid: () => void;
   onPick: (item: TeenItem) => void;
   onOpen: (item: TeenItem) => void;
   /** Move the bar; `key` joins one drag into one undo step. */
@@ -35,7 +38,8 @@ export function TreePanel({
   activeId,
   editingId,
   failed,
-  kidCount,
+  kidActive,
+  onKid,
   onPick,
   onOpen,
   onRollback,
@@ -117,6 +121,23 @@ export function TreePanel({
     </li>
   );
 
+  // Kid shapes come first and kid holes last: that is the order the part is built in.
+  const holes = tree.features.filter((f) => f.mode === 'hole').length;
+  const solids = tree.features.length - holes;
+  const kidRow = (testId: string, name: string, count: number, hint: string) => (
+    <button
+      type="button"
+      class={`tree-row tree-kid ${kidActive ? 'active' : ''}`}
+      data-testid={testId}
+      title={`Made in kid mode: ${hint}`}
+      onClick={onKid}
+    >
+      <LockIcon size={18} />
+      <span class="tree-name">{name}</span>
+      <span class="tree-sfx">· {count}</span>
+    </button>
+  );
+
   const rows: preact.JSX.Element[] = [];
   items.forEach((item, i) => {
     if (i === bar) rows.push(rollbackBar);
@@ -163,14 +184,12 @@ export function TreePanel({
     <aside class="tree-panel" aria-label="Feature tree">
       <h2>Feature tree</h2>
       <p class="tree-origin">Origin · planes</p>
-      {kidCount > 0 && (
-        <p class="tree-kid" data-testid="tree-kid">
-          Kid shapes · {kidCount}
-        </p>
-      )}
+      {solids > 0 &&
+        kidRow('tree-kid', 'Kid shapes', solids, 'joined first, before the steps below')}
       <ol class="tree-list" ref={list} data-testid="feature-tree">
         {rows}
       </ol>
+      {holes > 0 && kidRow('tree-kid-holes', 'Kid holes', holes, 'cut last, through everything')}
       {items.length === 0 && (
         <p class="tree-empty">Start with a sketch: press Sketch, then pick a plane.</p>
       )}

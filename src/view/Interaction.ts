@@ -6,6 +6,7 @@
 // - while "Stick" waits for a tap: a tap says where to stick the selected shape
 import type { Feature, FeatureTree } from '../model/featureTree';
 import type { Unit } from '../state/settings';
+import { TEEN_BLOCK } from '../model/lockedBlock';
 import { moveShape } from '../workspace/actions';
 import { rayHitsPlaneZ } from './dragMath';
 import type { PickHit, Viewer } from './Viewer';
@@ -68,7 +69,11 @@ export class Interaction {
     const feature = this.host.getTree().features.find((f) => f.id === selected);
     // The selected shape is grabbed when it is the nearest thing under the finger. A
     // selected hole is also grabbed when it is hidden inside a solid (that's where it lives).
-    const top = feature?.mode === 'hole' ? hits.find((h) => h.id === selected) : hits[0];
+    // The locked block (made in Cadabra Teen) never moves, so it is never in the way of a drag.
+    const top =
+      feature?.mode === 'hole'
+        ? hits.find((h) => h.id === selected)
+        : hits.find((h) => h.id !== TEEN_BLOCK);
     // While sticking, a drag turns the view (to find the face) and never moves the shape.
     const sticking = this.host.isSticking?.() === true;
     const takeOver = !sticking && feature !== undefined && top?.id === selected;

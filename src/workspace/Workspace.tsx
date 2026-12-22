@@ -11,7 +11,8 @@ import { StepCard } from '../lessons/StepCard';
 import type { Guide } from '../lessons/types';
 import { PALETTE } from '../model/colors';
 import type { FeatureTree } from '../model/featureTree';
-import { hasContent } from '../model/teenTree';
+import { activeItems, findItem, hasContent, isFeature } from '../model/teenTree';
+import { hasTeenWork, sameTeenWork, TEEN_BLOCK } from '../model/lockedBlock';
 import { featureCenter, stepRow, type SizeKey } from '../model/geometry';
 import { withoutTurn, type RotAxis } from '../model/rotation';
 import { canStick, chooseStickHit, stickShape, STICK_NOTES } from '../model/stick';
@@ -58,6 +59,7 @@ import { Handles } from './Handles';
 import { PropertiesPanel } from './PropertiesPanel';
 import { PrintSheet, type PrintCheck } from './PrintSheet';
 import { Tray } from './Tray';
+import { LOCKED_NAME, LockBadge, LockedPanel, LockNote, SwitchIcon, TeenDoor } from './LockedBlock';
 import { StickIcon } from './StickIcon';
 import './stick.css';
 
@@ -91,7 +93,13 @@ interface Props {
   /** Something the file left out (damaged instructions): shown once, then dismissed. */
   notice?: string | null;
   onHome: () => void;
+  /** Open this same build in Cadabra Teen. Missing for lessons and teacher builds. */
+  onTeen?: () => void;
 }
+
+const STICK_LOCKED = "You can't stick to the locked block. Tap a shape without a lock.";
+const isSolid = (t: FeatureTree, id: string) =>
+  t.features.some((f) => f.id === id && f.mode === 'solid');
 
 const hex = (id: string) => PALETTE.find((c) => c.id === id)?.hex ?? '#3cc48d';
 
@@ -102,8 +110,10 @@ export default function Workspace({
   drawUnlocked,
   notice,
   onHome,
+  onTeen,
 }: Props) {
-  const client = useMemo(() => new EngineClient(), []);
+  // A teen step that can't be built is left out here: the child's own work goes on.
+  const client = useMemo(() => new EngineClient({ skipBroken: true }), []);
   const [engine, setEngine] = useState(client.snapshot);
   const [ed, setEd] = useState<EditorSnapshot>(editor.snapshot);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -116,6 +126,10 @@ export default function Workspace({
   // "Stick to a face" (Polish 1d): the shape waiting to be stuck, and a kind note.
   const [sticking, setSticking] = useState<string | null>(null);
   const [stickNote, setStickNote] = useState<string | null>(null);
+  // Milestone 10: the way to Cadabra Teen, and notes about the locked block made there.
+  const [door, setDoor] = useState(false);
+  const [undoNote, setUndoNote] = useState(false);
+  const [missingSeen, setMissingSeen] = useState<string | null>(null);
   const settled = useRef(false);
   // The drawing screen. A reload in the middle of a drawing puts the child back in it.
   const [drawing, setDrawing] = useState<{ createdId: string | null } | null>(() => {
@@ -132,9 +146,52 @@ export default function Workspace({
   const guide = ed.project.guide;
   const selected = tree.features.find((f) => f.id === selectedId) ?? null;
 
+  // What was made in Cadabra Teen is one locked block here. It can be tapped like a shape.
+  const locked = hasTeenWork(tree);
+  const lockedPicked = locked && selectedId === TEEN_BLOCK;
+  const lockedShows = activeItems(tree).some((x) => isFeature(x) && !x.suppressed);
+  const missing = engine.skipped?.length
+    ? engine.skipped.map((e) => `${e.featureId} ${e.code}`).join()
+    : null;
+  // Did it go missing because of something done just now? (Then Undo is the way back.)
+  const wasWhole = useRef(false);
+  const [brokeNow, setBrokeNow] = useState(false);
+  useEffect(() => {
+    if (!engine.model) return;
+    setBrokeNow(missing !== null && wasWhole.current);
+    if (missing === null) {
+      wasWhole.current = true;
+      setMissingSeen(null);
+    }
+  }, [engine.model, missing]);
+  // Undo and Redo here never change the locked block: that would be easy to do by accident,
+  // and the next change would throw the teen's steps away for good.
+  const { past, future } = ed.project;
+  const undoLocked = useMemo(() => {
+    const prev = past.at(-1);
+    return prev !== undefined && !sameTeenWork(prev, tree);
+  }, [past, tree]);
+  const redoLocked = useMemo(() => {
+    const next = future[0];
+    return next !== undefined && !sameTeenWork(next, tree);
+  }, [future, tree]);
+  const undo = () => {
+    if (undoLocked) {
+      track('undo: locked block');
+      setUndoNote(true);
+    } else editor.undo();
+  };
+  const redo = () => {
+    if (redoLocked) {
+      track('redo: locked block');
+      setUndoNote(true);
+    } else editor.redo();
+  };
+  useEffect(() => setUndoNote(false), [tree]);
+
   // Latest values for the callbacks the 3D view keeps (they must not go stale).
-  const live = useRef({ tree, selectedId, unit, sticking });
-  live.current = { tree, selectedId, unit, sticking };
+  const live = useRef({ tree, selectedId, unit, sticking, undo, redo });
+  live.current = { tree, selectedId, unit, sticking, undo, redo };
 
   // Picking another shape (or none) stops "Stick".
   useEffect(() => {
@@ -312,6 +369,13 @@ export default function Workspace({
       stickTap: (x, y) => {
         const { tree: t, sticking: id, unit: u } = live.current;
         if (!id) return;
+        const first = viewer
+          .pickAt(x, y)
+          .find((h) => h.id === TEEN_BLOCK || (h.id !== id && isSolid(t, h.id)));
+        if (first?.id === TEEN_BLOCK) {
+          setStickNote(STICK_LOCKED);
+          return;
+        }
         const pick = chooseStickHit(t, id, viewer.pickModelAll(x, y));
         if (pick === null) {
           // Empty space: stop sticking (the shape stays selected).
@@ -356,12 +420,16 @@ export default function Workspace({
       if (t instanceof HTMLElement && t.isContentEditable) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
+      const removeKey = !mod && (e.key === 'Delete' || e.key === 'Backspace');
       if (e.key === 'Escape' && live.current.sticking) {
         setSticking(null);
         setStickNote(null);
-      } else if (mod && k === 'z' && !e.shiftKey) editor.undo();
-      else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) editor.redo();
-      else if (!mod && (e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
+      } else if (mod && k === 'z' && !e.shiftKey) live.current.undo();
+      else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) live.current.redo();
+      else if (removeKey && (!selectedId || selectedId === TEEN_BLOCK)) {
+        // Nothing to remove (the locked block stays). Still taken: in some browsers an unused
+        // Backspace goes back a page, out of the build.
+      } else if (removeKey && selectedId) {
         track('remove shape (key)');
         editor.change(removeShape(live.current.tree, selectedId));
         setSelectedId(null);
@@ -402,9 +470,16 @@ export default function Workspace({
 
   // --- Actions ---------------------------------------------------------------------
 
+  // New shapes stay clear of the locked block, so they don't start hidden inside it.
+  const avoid = () => {
+    const b = viewer?.lockedBounds;
+    if (!b) return null;
+    const v = ([x, y, z]: [number, number, number]) => ({ x, y, z });
+    return { min: v(b.min), max: v(b.max) };
+  };
   const add = (kind: TrayKind) => {
     track(`add ${kind}`);
-    const r = addShape(tree, kind, unit);
+    const r = addShape(tree, kind, unit, avoid());
     reveal.current = r.id;
     change(r.tree);
     setSelectedId(r.id);
@@ -467,7 +542,7 @@ export default function Workspace({
   const onCopy = () => {
     if (!selected) return;
     track('copy shape');
-    const r = copyShape(tree, selected.id, unit);
+    const r = copyShape(tree, selected.id, unit, avoid());
     if (!r) return;
     reveal.current = r.id;
     change(r.tree);
@@ -492,12 +567,12 @@ export default function Workspace({
         unit={unit}
         engine={engine}
         initialCreatedId={drawing.createdId}
-        canUndo={ed.canUndo}
+        canUndo={ed.canUndo && !undoLocked}
         stepCard={stepCard(true)}
         onStepOver={guide ? stepOver : undefined}
         canStepOver={canStartOver}
         change={change}
-        undo={() => editor.undo()}
+        undo={undo}
         onRetry={() => client.retry()}
         onExit={closeDrawing}
       />
@@ -530,6 +605,17 @@ export default function Workspace({
           </span>
         )}
         <div class="ws-actions">
+          {onTeen && (
+            <button
+              type="button"
+              class="top-btn"
+              aria-label="Open in Cadabra Teen"
+              data-testid="to-teen"
+              onClick={() => setDoor(true)}
+            >
+              <SwitchIcon /> <span>Teen</span>
+            </button>
+          )}
           {guide && !guide.done && (
             <button
               type="button"
@@ -547,7 +633,7 @@ export default function Workspace({
             class="top-btn"
             aria-label="Undo"
             disabled={!ed.canUndo}
-            onClick={() => editor.undo()}
+            onClick={undo}
           >
             <UndoIcon /> <span>Undo</span>
           </button>
@@ -556,7 +642,7 @@ export default function Workspace({
             class="top-btn"
             aria-label="Redo"
             disabled={!ed.canRedo}
-            onClick={() => editor.redo()}
+            onClick={redo}
           >
             <RedoIcon />
           </button>
@@ -590,7 +676,7 @@ export default function Workspace({
             onRetry={() => client.retry()}
             onViewer={setViewer}
             tree={tree}
-            selectedId={selected?.id ?? null}
+            selectedId={lockedPicked ? TEEN_BLOCK : (selected?.id ?? null)}
           />
           <Handles
             viewer={viewer}
@@ -599,6 +685,36 @@ export default function Workspace({
             unit={unit}
             change={change}
           />
+
+          {viewer && locked && lockedShows && !selected && (
+            <LockBadge
+              viewer={viewer}
+              pressed={lockedPicked}
+              onTap={() => setSelectedId(lockedPicked ? null : TEEN_BLOCK)}
+            />
+          )}
+          {undoNote && (
+            <LockNote
+              testId="undo-locked-note"
+              text="That step was made in Cadabra Teen."
+              onTeen={onTeen}
+              onClose={() => setUndoNote(false)}
+            />
+          )}
+          {missing !== null && missing !== missingSeen && sticking === null && !undoNote && (
+            <LockNote
+              testId="missing-note"
+              top
+              text={
+                brokeNow
+                  ? "Now part of the locked block can't be built, so it's missing."
+                  : "Part of the locked block can't be built, so it's missing."
+              }
+              onUndo={brokeNow && ed.canUndo && !undoLocked ? undo : undefined}
+              onTeen={brokeNow ? undefined : onTeen}
+              onClose={() => setMissingSeen(missing)}
+            />
+          )}
 
           {(sticking !== null || stickNote) && (
             <p
@@ -636,12 +752,26 @@ export default function Workspace({
             </div>
           )}
 
-          {tree.features.length > 0 && (
+          {(tree.features.length > 0 || locked) && (
             <div
               class={`chips ${showBadge ? 'has-badge' : ''}`}
               role="group"
               aria-label="Shapes in this build"
             >
+              {locked && (
+                <button
+                  type="button"
+                  class={`chip chip-locked ${missing ? 'missing' : ''}`}
+                  aria-pressed={lockedPicked}
+                  data-testid="chip-locked"
+                  onClick={() => setSelectedId(lockedPicked ? null : TEEN_BLOCK)}
+                >
+                  <span class="chip-lock">
+                    {missing ? <WarnIcon size={20} /> : <LockIcon size={18} />}
+                  </span>
+                  <span>{LOCKED_NAME}</span>
+                </button>
+              )}
               {tree.features.map((f) => (
                 <button
                   type="button"
@@ -698,25 +828,31 @@ export default function Workspace({
           </div>
         </div>
 
-        <PropertiesPanel
-          feature={selected}
-          unit={unit}
-          onMode={(m) => selected && change(setMode(tree, selected.id, m))}
-          onStep={onStep}
-          onTurn={onTurn}
-          onLayDown={onLayDown}
-          onStraighten={onStraighten}
-          onColor={(c) => selected && change(setColor(tree, selected.id, c))}
-          onCopy={onCopy}
-          onRemove={onRemove}
-          onText={(word) =>
-            selected && change(setText(tree, selected.id, word), `text-${selected.id}`)
-          }
-          focusId={focusId}
-          sticking={sticking !== null && sticking === selected?.id}
-          onStick={onStick}
-        />
+        {lockedPicked ? (
+          <LockedPanel shows={lockedShows} missing={missing !== null} onTeen={onTeen} />
+        ) : (
+          <PropertiesPanel
+            feature={selected}
+            unit={unit}
+            onMode={(m) => selected && change(setMode(tree, selected.id, m))}
+            onStep={onStep}
+            onTurn={onTurn}
+            onLayDown={onLayDown}
+            onStraighten={onStraighten}
+            onColor={(c) => selected && change(setColor(tree, selected.id, c))}
+            onCopy={onCopy}
+            onRemove={onRemove}
+            onText={(word) =>
+              selected && change(setText(tree, selected.id, word), `text-${selected.id}`)
+            }
+            focusId={focusId}
+            sticking={sticking !== null && sticking === selected?.id}
+            onStick={onStick}
+          />
+        )}
       </div>
+
+      {door && onTeen && <TeenDoor onGo={onTeen} onStay={() => setDoor(false)} />}
 
       {printOpen && (
         <PrintSheet
@@ -726,8 +862,9 @@ export default function Workspace({
           printer={printer}
           unit={unit}
           check={check}
+          turnedInTeen={tree.turn !== undefined}
           onShow={(id) => {
-            setSelectedId(id);
+            setSelectedId(findItem(tree, id) ? TEEN_BLOCK : id);
             setPrintOpen(false);
           }}
           onClose={() => setPrintOpen(false)}

@@ -27,11 +27,17 @@ interface Props {
   printer: PrinterPreset;
   unit: Unit;
   check: PrintCheck;
+  /** Kid mode: the build is turned for printing by Cadabra Teen's "Turn part". */
+  turnedInTeen?: boolean;
   onShow: (featureId: string) => void;
   onClose: () => void;
 }
 
-const MIME: Record<ExportFormat, string> = { stl: 'model/stl', '3mf': 'model/3mf' };
+const MIME: Record<ExportFormat, string> = {
+  stl: 'model/stl',
+  '3mf': 'model/3mf',
+  step: 'model/step',
+};
 
 /** The model seen from above on the plate. */
 function PlatePreview({ printer, preview }: { printer: PrinterPreset; preview: TriMesh | null }) {
@@ -130,6 +136,7 @@ export function PrintSheet({
   printer,
   unit,
   check,
+  turnedInTeen = false,
   onShow,
   onClose,
 }: Props) {
@@ -195,6 +202,12 @@ export function PrintSheet({
                   <br />
                   Your build: {fmt(analysis.size.x)} × {fmt(analysis.size.y)} ×{' '}
                   {fmt(analysis.size.z)}
+                  {turnedInTeen && (
+                    <>
+                      <br />
+                      <span data-testid="turned-note">Turned for printing in Cadabra Teen</span>
+                    </>
+                  )}
                 </>
               )}
             </p>
@@ -267,6 +280,19 @@ export function PrintSheet({
                 onClick={() => void save('3mf')}
               >
                 <DownloadIcon /> {saving === '3mf' ? 'Making…' : 'Save 3MF'}
+              </button>
+              <button
+                type="button"
+                class="big-btn cad-btn"
+                data-testid="save-step"
+                disabled={empty || saving !== null}
+                onClick={() => void save('step')}
+              >
+                <DownloadIcon />
+                <span>
+                  {saving === 'step' ? 'Making…' : 'Save STEP'}
+                  <small>for other CAD apps, like Fusion</small>
+                </span>
               </button>
             </div>
             {saved && (

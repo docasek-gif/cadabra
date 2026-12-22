@@ -106,7 +106,7 @@ export function write3mf(mesh: TriMesh, title: string): Uint8Array {
 }
 
 /** A file name from the build's name: letters, numbers, spaces, _ and - only. */
-export function printFileName(buildName: string, ext: 'stl' | '3mf'): string {
+export function printFileName(buildName: string, ext: 'stl' | '3mf' | 'step'): string {
   const base = buildName.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'build';
   return `${base}.${ext}`;
 }

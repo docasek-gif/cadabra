@@ -540,12 +540,19 @@ export function stepRow(f: Feature, key: SizeKey, dir: 1 | -1, unit: Unit): Feat
 
 /**
  * A floor spot for a new shape that doesn't sit on top of an existing one:
- * the first free spot, going outwards from the middle in 1½ in steps.
+ * the first free spot, going outwards from the middle in 1½ in steps. `also`: something else
+ * to stay clear of (the locked block made in Cadabra Teen).
  */
-export function findFreeSpot(tree: FeatureTree, footprint: number, unit: Unit): Vec3 {
+export function findFreeSpot(
+  tree: FeatureTree,
+  footprint: number,
+  unit: Unit,
+  also?: Box3 | null,
+): Vec3 {
   const gap = 1.5 * MM_PER_INCH;
   const r = footprint / 2;
   const boxes = tree.features.map(featureBounds);
+  if (also) boxes.push(also);
   const free = (x: number, y: number) =>
     boxes.every(
       (b) => x + r <= b.min.x || x - r >= b.max.x || y + r <= b.min.y || y - r >= b.max.y,

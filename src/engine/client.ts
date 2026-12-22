@@ -47,6 +47,8 @@ export interface EngineClientOptions {
   /** A fix-it hint isn't worth waiting for longer than this. */
   tryTimeoutMs?: number;
   log?: (reason: unknown) => void;
+  /** Kid mode: teen steps that can't be built are left out instead of stopping the build. */
+  skipBroken?: boolean;
 }
 
 export function createEngineWorker(): WorkerLike {
@@ -74,6 +76,7 @@ export class EngineClient {
   private readonly auxTimeoutMs: number;
   private readonly tryTimeoutMs: number;
   private readonly log: (reason: unknown) => void;
+  private readonly skip: { skipBroken?: true };
 
   private worker: WorkerLike | null = null;
   private snap: EngineSnapshot;
@@ -91,6 +94,7 @@ export class EngineClient {
     this.auxTimeoutMs = opts.auxTimeoutMs ?? 60_000;
     this.tryTimeoutMs = opts.tryTimeoutMs ?? 12_000;
     this.log = opts.log ?? defaultLog;
+    this.skip = opts.skipBroken ? { skipBroken: true } : {};
     this.snap = {
       ...initialState(),
       status: 'loading',
@@ -121,12 +125,16 @@ export class EngineClient {
    * progress. Rejects (never hangs) if the engine fails; the screen keeps working.
    */
   check(tree: FeatureTree, bed: BedVolume): Promise<AnalyzeResult> {
-    return this.request<AnalyzeResult>((id) => ({ type: 'check', id, tree, bed })).then((r) =>
-      this.logFailure(r),
-    );
+    return this.request<AnalyzeResult>((id) => ({
+      type: 'check',
+      id,
+      tree,
+      bed,
+      ...this.skip,
+    })).then((r) => this.logFailure(r));
   }
 
-  /** Make the bytes of an STL or 3MF file. Rejects if the engine fails. */
+  /** Make the bytes of an STL, 3MF or STEP file. Rejects if the engine fails. */
   exportFile(
     tree: FeatureTree,
     bed: BedVolume,
@@ -140,6 +148,7 @@ export class EngineClient {
       bed,
       format,
       title,
+      ...this.skip,
     })).then((r) => this.logFailure(r));
   }
 
@@ -335,7 +344,7 @@ export class EngineClient {
     this.inFlight = { id, tree };
     this.set({ status: 'building' });
     try {
-      w.postMessage({ type: 'build', id, tree });
+      w.postMessage({ type: 'build', id, tree, ...this.skip });
     } catch (e) {
       // e.g. the tree can't be copied: that tree fails, the engine carries on.
       this.inFlight = null;

@@ -6,9 +6,10 @@ import type { BuildResult, TopoResult } from './core';
 import type { AnalyzeResult, ExportFormat, ExportResult } from './printCore';
 
 export type ToWorker =
-  | { type: 'build'; id: number; tree: FeatureTree }
-  // Printing: measure a build for the printability check, or make an STL / 3MF file.
-  | { type: 'check'; id: number; tree: FeatureTree; bed: BedVolume }
+  | { type: 'build'; id: number; tree: FeatureTree; skipBroken?: boolean }
+  // Printing: measure a build for the printability check, or make an STL / 3MF / STEP file.
+  // `skipBroken` (kid mode): leave out teen steps that can't be built.
+  | { type: 'check'; id: number; tree: FeatureTree; bed: BedVolume; skipBroken?: boolean }
   | {
       type: 'export';
       id: number;
@@ -16,6 +17,7 @@ export type ToWorker =
       bed: BedVolume;
       format: ExportFormat;
       title: string;
+      skipBroken?: boolean;
     }
   // Teen mode: the part's edges and faces, to pick from (fillet, chamfer, shell).
   | { type: 'topo'; id: number; tree: FeatureTree }

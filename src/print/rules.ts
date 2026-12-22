@@ -3,6 +3,7 @@
 //     pieces, and where walls are thin. That needs the kernel.
 //  2. These rules turn the measurements into short kid-safe issues for one printer.
 //     Pure, so they are easy to test and a printer change needs no re-measuring.
+import { TEEN_BLOCK } from '../model/lockedBlock';
 import type { PrinterPreset } from './presets';
 
 /** Thinnest wall that prints reliably: two lines of a 0.4 mm nozzle (~0.42 mm each) plus a little. */
@@ -38,6 +39,8 @@ export interface PrintAnalysis {
   thin: ThinSpot[];
   /** The shape that makes the model biggest, to point at when it is too big. */
   biggestFeatureId: string;
+  /** Kid mode: a teen step can't be built, so part of the locked block is left out. */
+  missing?: boolean;
 }
 
 export const EMPTY_ANALYSIS: PrintAnalysis = {
@@ -48,7 +51,7 @@ export const EMPTY_ANALYSIS: PrintAnalysis = {
   biggestFeatureId: '',
 };
 
-export type IssueKind = 'empty' | 'too-big' | 'floating' | 'pieces' | 'thin';
+export type IssueKind = 'empty' | 'too-big' | 'floating' | 'pieces' | 'thin' | 'missing';
 
 export interface PrintIssue {
   kind: IssueKind;
@@ -64,6 +67,7 @@ export const ISSUE_MESSAGES: Record<IssueKind, string> = {
   floating: 'A piece is floating. Make it touch the floor.',
   pieces: 'Your build is in separate pieces.',
   thin: 'A wall is very thin. Make it thicker.',
+  missing: 'Part of the locked block is missing.',
 };
 
 /** Separate pieces, where all the letters of one word count as one (a word is meant to be several pieces). */
@@ -75,6 +79,9 @@ function separateGroups(pieces: PieceFact[]): number {
 export function checkPrintable(a: PrintAnalysis, printer: PrinterPreset): PrintIssue[] {
   if (a.empty) return [{ kind: 'empty', featureId: '', message: ISSUE_MESSAGES.empty }];
   const issues: PrintIssue[] = [];
+  if (a.missing) {
+    issues.push({ kind: 'missing', featureId: TEEN_BLOCK, message: ISSUE_MESSAGES.missing });
+  }
   const v = printer.volume;
   if (
     a.size.x > v.x + FIT_TOLERANCE_MM ||
