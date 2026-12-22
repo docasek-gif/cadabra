@@ -1,12 +1,17 @@
 // Sizes in the teen sketch screen: which rows to show when the teen picks something to
 // size, their state (set by you / fixed by other sizes / still free), and plain labels.
 import { canBend, whyFixed } from '../model/sketchBend';
+import { decidedIn } from '../model/sketchCons';
 import { measure, type NewDim } from '../model/sketchEdit';
-import { buildGroups, sketchStatus } from '../model/sketchSolve';
+import { entityName, pointName } from '../model/sketchNames';
+import { needsSolver } from '../model/sketchRules';
+import { sketchStatus } from '../model/sketchSolve';
 import { ORIGIN_ID, type SketchItem, type SkDim } from '../model/teenTypes';
 import { formatLength } from '../model/units';
 import type { Unit } from '../state/settings';
 import type { DimAsk } from './SketchInteraction';
+
+export { entityName, pointName };
 
 export interface DimRow {
   label: string;
@@ -25,6 +30,10 @@ export interface DimRow {
 export const BEND_NOTE =
   'The other sizes decide this length right now. Type a length and the shape bends at one corner to fit; your other sizes stay as they are.';
 
+/** The same in a sketch with constraints (Milestone 11), where any corner may bend. */
+export const BEND_RULES_NOTE =
+  'The angles the lines were drawn at decide this length right now. Type a length and the shape bends to fit; your other sizes and constraints stay as they are.';
+
 function sameTarget(d: SkDim, t: NewDim): boolean {
   if (d.t !== t.t) return false;
   if (d.t === 'len' || d.t === 'r') return d.e === (t as { e: string }).e;
@@ -32,25 +41,7 @@ function sameTarget(d: SkDim, t: NewDim): boolean {
   return (d.a === o.a && d.b === o.b) || (d.a === o.b && d.b === o.a);
 }
 
-/** Short names: "Line 2", "Circle 1", "Arc 1" (numbered by kind, in drawing order). */
-export function entityName(sk: SketchItem, id: string): string {
-  const e = sk.entities.find((x) => x.id === id);
-  if (!e) return 'Shape';
-  const same = sk.entities.filter((x) => x.t === e.t);
-  const n = same.indexOf(e) + 1;
-  return `${e.t === 'line' ? 'Line' : e.t === 'arc' ? 'Arc' : 'Circle'} ${n}`;
-}
-
-export function pointName(sk: SketchItem, id: string): string {
-  if (id === ORIGIN_ID) return 'origin';
-  const c = sk.entities.find((e) => e.t === 'circle' && e.c === id);
-  if (c) return `${entityName(sk, c.id)} center`;
-  const e = sk.entities.find((x) => x.t !== 'circle' && (x.a === id || x.b === id));
-  return e ? `${entityName(sk, e.id)} end` : 'point';
-}
-
 export function dimRows(sk: SketchItem, ask: DimAsk): DimRow[] {
-  const g = buildGroups(sk);
   const st = sketchStatus(sk);
   const row = (label: string, target: NewDim, factor: number, fixed: boolean): DimRow => {
     const d = sk.dims.find((x) => sameTarget(x, target));
@@ -70,16 +61,19 @@ export function dimRows(sk: SketchItem, ask: DimAsk): DimRow[] {
       const r = row('Length', { t: 'len', e: e.id }, 1, st.lengthFixed.has(e.id));
       // Fix 1: a line whose length only follows from the drawn angles can still be sized.
       if (r.state === 'fixed' && canBend(sk, e.id))
-        return [{ ...r, state: 'free', why: BEND_NOTE }];
+        return [{ ...r, state: 'free', why: needsSolver(sk) ? BEND_RULES_NOTE : BEND_NOTE }];
       if (r.state === 'fixed') return [{ ...r, why: whyFixed(sk, e.id) }];
       return [r];
     }
     if (e.t === 'circle') return [row('Diameter', { t: 'r', e: e.id }, 2, false)];
     return [row('Radius', { t: 'r', e: e.id }, 1, false)];
   }
+  // With constraints, a distance that only follows from the drawn angles can still be typed.
+  const fixed = (k: 0 | 1) =>
+    needsSolver(sk) ? decidedIn(sk).gap(ask.a, ask.b, k) : st.gapFixed(ask.a, ask.b, k);
   return [
-    row('Across (↔)', { t: 'dx', a: ask.a, b: ask.b }, 1, g.x.same(ask.a, ask.b)),
-    row('Up / down (↕)', { t: 'dy', a: ask.a, b: ask.b }, 1, g.y.same(ask.a, ask.b)),
+    row('Across (↔)', { t: 'dx', a: ask.a, b: ask.b }, 1, fixed(0)),
+    row('Up / down (↕)', { t: 'dy', a: ask.a, b: ask.b }, 1, fixed(1)),
   ];
 }
 

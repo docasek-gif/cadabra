@@ -19,8 +19,12 @@ import {
   type PointMap,
 } from './sketchGeom';
 import { bendToFit, canBend, whyFixed } from './sketchBend';
+import { decidedIn, refusal } from './sketchCons';
+import { dragByRules, needsSolver } from './sketchRules';
 import {
   buildGroups,
+  finish,
+  solveByRules,
   solveSketch,
   SOLVE_MESSAGES,
   sketchStatus,
@@ -222,6 +226,7 @@ export function setDim(sk: SketchItem, target: NewDim, mm: number): EditResult {
     // Already fixed by the other sizes? Then this one would only fight them.
     id = nextId(sk, 'd');
     dims = [...sk.dims, { ...probe, id }];
+    if (needsSolver(sk)) return setDimByRules(sk, target, { ...sk, dims }, id);
     const g = buildGroups({ ...sk, dims });
     const st = g.status.get(id);
     if (st !== 'ok' && target.t === 'len') {
@@ -229,7 +234,7 @@ export function setDim(sk: SketchItem, target: NewDim, mm: number): EditResult {
       // at. A shape can bend at a corner, so the length is taken if one corner can bend to fit
       // it while every other size still holds; otherwise the plain reason is given.
       let out: SketchItem | null = null;
-      if (st === 'conflict') out = bendToFit({ ...sk, dims });
+      if (st === 'conflict') out = bendToFit({ ...sk, dims }) ?? bendAnywhere({ ...sk, dims });
       else if (canBend(sk, target.e)) {
         // The typed length is the one it has now: keep it as the line's own size.
         const s = solveSketch({ ...sk, dims });
@@ -245,6 +250,7 @@ export function setDim(sk: SketchItem, target: NewDim, mm: number): EditResult {
       };
     }
   }
+  if (needsSolver(sk)) return setDimByRules(sk, target, { ...sk, dims }, id);
   const r = solveSketch({ ...sk, dims });
   if (r.ok) return { ok: true, sketch: r.sketch, id };
   const was = sk.dims.find((d) => d.id === id);
@@ -271,7 +277,52 @@ export function setDim(sk: SketchItem, target: NewDim, mm: number): EditResult {
   // As before Fix 1, as a last resort.
   const sides = equalSides(false);
   if (sides) return { ok: true, sketch: sides, id };
+  // Milestone 11: more than one corner may have to bend.
+  const free = r.reason === 'conflict' ? bendAnywhere({ ...sk, dims }) : null;
+  if (free) return { ok: true, sketch: free, id };
   return { ok: false, why: SOLVE_MESSAGES[r.reason] };
+}
+
+/** Milestone 11: let the shape bend at any of its corners. */
+function bendAnywhere(sk: SketchItem): SketchItem | null {
+  const r = solveByRules(sk);
+  return r.ok ? r.sketch : null;
+}
+
+/** Milestone 11: a size in a sketch with constraints (`next` has the size in it already). */
+function setDimByRules(sk: SketchItem, target: NewDim, next: SketchItem, id: string): EditResult {
+  const was = sk.dims.find((d) => d.id === id);
+  const dim = next.dims.find((d) => d.id === id)!;
+  if (!was && target.t !== 'r' && decidedIn(sk).already(dim)) {
+    // The rules decide it already. (Still tried: a drawing can be in a special position.)
+    const now = measure(sk, target) ?? 0;
+    const r = Math.abs(now - dim.v) > 1e-6 ? solveSketch(next) : null;
+    if (r?.ok) return { ok: true, sketch: r.sketch, id };
+    return {
+      ok: false,
+      why:
+        target.t === 'len'
+          ? whyFixed(sk, target.e)
+          : 'That size is already set by the other sizes and constraints. Change one of those instead.',
+    };
+  }
+  if (was && target.t === 'len') {
+    // A ready-made polygon stays regular when one side is changed (as without constraints).
+    const same = (d: SkDim) => d.t === 'len' && Math.abs(d.v - was.v) <= 1e-9 * Math.max(1, was.v);
+    if (sk.dims.filter(same).length > 1 && wholeShapeSame(sk, target.e, same)) {
+      const only = solveByRules(next, true);
+      if (only.ok) return { ok: true, sketch: only.sketch, id };
+      const all = solveSketch({
+        ...sk,
+        dims: sk.dims.map((d) => (same(d) ? { ...d, v: dim.v } : d)),
+      });
+      if (all.ok) return { ok: true, sketch: all.sketch, id };
+    }
+  }
+  const r = solveSketch(next);
+  return r.ok
+    ? { ok: true, sketch: r.sketch, id }
+    : { ok: false, why: refusal(next, id, r.reason) };
 }
 
 /** Is every line of the shape this line belongs to sized, all with a size that `same` accepts? */
@@ -333,6 +384,11 @@ export function measure(sk: SketchItem, t: NewDim): number | null {
  */
 export function dragPoint(sk: SketchItem, id: string, to: P2): SketchItem | null {
   if (id === ORIGIN_ID) return null;
+  if (needsSolver(sk)) {
+    const next = dragByRules(sk, id, to);
+    const r = next && finish(sk, next);
+    return r?.ok ? r.sketch : null;
+  }
   const g = buildGroups(sk);
   const st = sketchStatus(sk);
   const cur = posOf(sk, id);
@@ -381,7 +437,7 @@ function tidy(sk: SketchItem): SketchItem {
   const dims = sk.dims.filter((d) =>
     d.t === 'dx' || d.t === 'dy' ? pt.has(d.a) && pt.has(d.b) : ent.has(d.e),
   );
-  const cons = sk.cons.filter((c) => !c.e || ent.has(c.e));
+  const cons = sk.cons.filter((c) => (!c.e || ent.has(c.e)) && (!c.f || ent.has(c.f)));
   return { ...sk, points, dims, cons };
 }
 
@@ -570,11 +626,25 @@ export function trimAt(sk: SketchItem, id: string, at: P2): EditResult {
     if (hi < 1) pieces.push([hi, 1]);
   }
   let firstId: string | undefined;
+  const made: string[] = [];
   for (const [t0, t1] of pieces) {
     const r = piece(ref(t0), ref(t1), t0, t1);
     if (!r.ok) return r;
     s = r.sketch;
     firstId ??= r.id;
+    if (r.id) made.push(r.id);
+  }
+  if (e.t === 'line') {
+    // What is left of the line still points the same way, so its parallel, perpendicular and
+    // angle constraints go on (its length, and equal lengths, don't).
+    const about = sk.cons.filter(
+      (c) => (c.t === 'par' || c.t === 'perp' || c.t === 'ang') && (c.e === id || c.f === id),
+    );
+    for (const c of about)
+      for (const p of made) {
+        const next = { ...c, ...(c.e === id ? { e: p } : { f: p }) };
+        s = { ...s, cons: [...s.cons, { ...next, id: nextId(s, 'c') }] };
+      }
   }
   if (radiusDim && firstId) {
     s = { ...s, dims: [...s.dims, { ...radiusDim, id: nextId(s, 'd'), e: firstId }] };

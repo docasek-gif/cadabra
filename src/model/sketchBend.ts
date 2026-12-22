@@ -6,7 +6,7 @@
 // refused ("already set by the other sizes"). A real shape with four lengths can still bend
 // at its corners, so that refusal was only the angle assumption talking.
 //
-// What this does (not a general solver; Milestone 11 brings real constraints): when the sizes
+// What this does (not a general solver; that is sketchRules.ts, Milestone 11): when the sizes
 // clash, look for one corner where two slanted lines that both have a typed length meet. Leave
 // those two lengths out for a moment, place everything else by the usual rules, then put the
 // corner where the two lengths meet again (where two circles cross, on the same side as before,
@@ -14,6 +14,8 @@
 // would not hold, the corner is not used. Of the corners that work, the one that moves the
 // drawing least wins.
 import { dist2, pointMap } from './sketchGeom';
+import { decidedIn, whyLength } from './sketchCons';
+import { needsSolver } from './sketchRules';
 import { buildGroups, solveSketch } from './sketchSolve';
 import { ORIGIN_ID, type P2, type SketchItem, type SkDim, type SkLine } from './teenTypes';
 
@@ -157,6 +159,7 @@ export function bendToFit(sk: SketchItem, only?: Set<string>): SketchItem | null
 
 /** Why a line's length can't be typed: one plain sentence (the line's length is fixed). */
 export function whyFixed(sk: SketchItem, lineId: string): string {
+  if (needsSolver(sk)) return whyLength(sk, lineId);
   const hv = sk.cons.find((c) => c.e === lineId && (c.t === 'h' || c.t === 'v'))?.t;
   if (hv === 'h' || hv === 'v')
     return `This line is kept ${hv === 'h' ? 'flat' : 'upright'}, so its length is already set by the other sizes (like the side across from it in a rectangle). Change one of those instead.`;
@@ -176,6 +179,10 @@ export function canBend(sk: SketchItem, lineId: string): boolean {
   if (!a || !b) return false;
   const now = dist2(a, b);
   const others = sk.dims.filter((d) => !(d.t === 'len' && d.e === lineId));
+  // Milestone 11: with constraints, a line can be sized unless the rules really decide it.
+  const free = () =>
+    !decidedIn(others.length === sk.dims.length ? sk : { ...sk, dims: others }).length(lineId);
+  if (needsSolver(sk)) return free();
   // Only the line's own shape is looked at (quick enough to run after every change). Sizes
   // that tie it to another shape are left out of this test; typing the size still checks
   // everything.
@@ -186,7 +193,7 @@ export function canBend(sk: SketchItem, lineId: string): boolean {
     if (direct.ok && sizesHold(direct.sketch)) return true;
     if (bendToFit({ ...one, dims })) return true;
   }
-  return false;
+  return free(); // more than one corner has to bend: the Milestone 11 solver can do that
 }
 
 /** Only the points, lines, sizes and constraints of one shape. */

@@ -159,6 +159,7 @@ const BASE_NAME: Record<string, string> = {
   circular: 'Circular pattern',
   mirror: 'Mirror',
 };
+const CON_KINDS = ['h', 'v', 'par', 'perp', 'eq', 'ang'];
 const PLANE_REFS = ['top', 'front', 'right'];
 const FACE_REFS = ['top', 'bottom', 'front', 'back', 'left', 'right', 'slanted'];
 
@@ -211,8 +212,14 @@ export function repairTeen(tree: Rec): void {
         isRecord(c) &&
         isStr(c.id) &&
         typeof c.t === 'string' &&
-        // h / v must point at a line; other (newer) kinds are kept untouched.
-        (!(c.t === 'h' || c.t === 'v') || ents.get(c.e as string) === 'line'),
+        // Known kinds must point at real lines; other (newer) kinds are kept untouched.
+        (!CON_KINDS.includes(c.t) || ents.get(c.e as string) === 'line') &&
+        (!['par', 'perp', 'eq'].includes(c.t) || ents.get(c.f as string) === 'line') &&
+        (c.t !== 'ang' ||
+          (isNum(c.v) &&
+            c.v > 0 &&
+            c.v < 180 &&
+            (c.f === undefined || ents.get(c.f as string) === 'line'))),
     );
     x.dims = (x.dims as unknown[]).filter((d): d is Rec => {
       if (!isRecord(d) || !isStr(d.id) || !isNum(d.v) || !(d.v > 0)) return false;
