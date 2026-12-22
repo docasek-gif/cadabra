@@ -15,6 +15,7 @@ import type { SketchPlane } from '../../src/model/teenTypes';
 import { cut, extrude, ok, rectSketch, teenTree } from '../helpers/teen';
 import { circleSketch } from '../helpers/teen';
 import { addLine, addRect, type EditResult } from '../../src/model/sketchEdit';
+import { brokenBuild, mixedBuild } from '../helpers/modes';
 
 test.setTimeout(120_000);
 
@@ -1282,4 +1283,72 @@ test('M9c teen: fix-it hints', async ({ page }) => {
   await expect(page.getByTestId('fix-off')).toBeVisible();
   await m9cBuilt(page);
   await page.screenshot(shot('m9c-fix-banner'));
+});
+
+// --- Milestone 10: mode switching, the locked block, STEP -----------------------------------
+
+async function m10Open(page: F1Page, name: string, tree: ReturnType<typeof emptyTree>) {
+  await page.goto('./');
+  const p = newProject({ name, tree });
+  await page.getByTestId('open-file').setInputFiles(fileOf('x.cadabra', projectToFile(p)));
+  await expect(page.getByTestId('workspace')).toBeVisible();
+  await m10Built(page);
+}
+async function m10Built(page: F1Page) {
+  await expect
+    .poll(() => page.evaluate(() => !!window.__cadabraWs?.snapshot().model), { timeout: 90_000 })
+    .toBe(true);
+  await expect(page.locator('.print-badge')).toBeVisible({ timeout: 60_000 });
+  await m9Still(page);
+}
+
+test('M10 kid: the locked block and the way to Cadabra Teen', async ({ page }) => {
+  await m10Open(page, 'Marble run', mixedBuild());
+  await page.screenshot(shot('m10-kid-locked'));
+  await page.getByTestId('lock-badge').click();
+  await m9Still(page);
+  await page.screenshot(shot('m10-kid-locked-panel'));
+  await page.getByTestId('to-teen').click();
+  await m9Still(page);
+  await page.screenshot(shot('m10-kid-teen-door'));
+  await page.getByTestId('teen-door-stay').click();
+  await page.getByTestId('chip-locked').click();
+  await page.getByRole('button', { name: 'Add Box' }).click();
+  await m10Built(page);
+  await page.screenshot(shot('m10-kid-new-shape'));
+});
+
+test('M10 kid: a teen step that cannot be built', async ({ page }) => {
+  await m10Open(page, 'Marble run', brokenBuild());
+  await expect(page.getByTestId('missing-note')).toBeVisible();
+  await page.screenshot(shot('m10-kid-missing'));
+  await page.getByTestId('chip-locked').click();
+  await page.getByTestId('missing-note').getByRole('button', { name: 'OK' }).click();
+  await m9Still(page);
+  await page.screenshot(shot('m10-kid-missing-panel'));
+});
+
+test('M10 teen: shapes from kid mode; then Undo in kid mode', async ({ page }) => {
+  await m10Open(page, 'Marble run', { ...mixedBuild(), turn: { x: 90, y: 0, z: 0 } });
+  await page.getByTestId('print-button').click();
+  await m9Still(page);
+  await page.screenshot(shot('m10-kid-print-step'));
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByTestId('to-teen').click();
+  await page.getByTestId('teen-door-go').click();
+  await expect(page.getByTestId('teen-workspace')).toBeVisible();
+  await page.getByTestId('tree-kid').click();
+  await expect
+    .poll(() => page.evaluate(() => !!window.__cadabraTeen?.snapshot().model), { timeout: 90_000 })
+    .toBe(true);
+  await m9Still(page);
+  await page.screenshot(shot('m10-teen-kid-shapes'));
+  await page.getByTestId('tree-c1').click();
+  await page.getByRole('button', { name: 'Switch off' }).click();
+  await page.getByRole('group', { name: 'Mode' }).getByRole('button', { name: 'Kid' }).click();
+  await m10Built(page);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByTestId('undo-locked-note')).toBeVisible();
+  await m9Still(page);
+  await page.screenshot(shot('m10-kid-undo-note'));
 });
