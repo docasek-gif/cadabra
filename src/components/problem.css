@@ -1,0 +1,195 @@
+/* The "Something went wrong" button, its card, and the screen shown after a crash. */
+
+/* Quiet: easy to find, not something to tap by mistake. */
+.problem-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 2px solid var(--shadow);
+  border-radius: 20px;
+  background: transparent;
+  color: #5a6a88;
+}
+
+.problem-home {
+  border-radius: 16px;
+}
+
+/* Kept a little apart from Undo and friends. */
+.problem-ws {
+  margin-right: 6px;
+}
+
+/* The drawing screen has no room up top: it sits in the free corner under Done. */
+.draw-mode {
+  position: relative;
+}
+
+.problem-draw {
+  position: absolute;
+  right: 16px;
+  bottom: 2px;
+  width: 52px;
+  height: 48px;
+  border-radius: 16px;
+}
+
+.draw-mode .draw-tip {
+  padding-right: 64px;
+}
+
+.teen-ws button.problem-teen {
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 8px;
+  color: #b8c2d3;
+}
+
+.problem-back {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(21 43 77 / 0.55);
+}
+
+.problem-card {
+  width: min(460px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: 1.15rem;
+  text-align: center;
+  outline: none;
+}
+
+.problem-card h2,
+.problem-card p {
+  margin: 0;
+}
+
+.problem-face {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: #ffe9b8;
+  color: #6b4a00;
+}
+
+.problem-tell {
+  font-weight: 700;
+  font-size: 1.35rem;
+}
+
+.problem-note {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  font-size: 1rem;
+}
+
+.problem-note textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 2px solid var(--shadow);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font:
+    16px system-ui,
+    sans-serif;
+  user-select: text;
+}
+
+.problem-done {
+  color: #14704d;
+  font-weight: 700;
+}
+
+.problem-btns {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.problem-save,
+.problem-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 16px;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  font-size: 1.2rem;
+}
+
+.problem-save {
+  background: #205fcc;
+  color: #fff;
+}
+
+.problem-close {
+  border: 2px solid var(--shadow);
+  background: #eef4fd;
+  color: #152b4d;
+}
+
+.broken {
+  min-height: 100dvh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  padding: 24px;
+  text-align: center;
+  font-size: 1.25rem;
+}
+
+.broken h1,
+.broken p {
+  margin: 0;
+}
+
+/* The engine couldn't start: a second, smaller button under "Try again". */
+.view-message .view-report {
+  font-size: 1rem;
+  min-height: 48px;
+}
+
+/* The teen header has one more button: on narrow tablets the part name gives up the room. */
+.teen-ws .tw-brand {
+  flex: none;
+  white-space: nowrap;
+}
+
+.teen-ws .tw-name {
+  min-width: 0;
+}
+
+@media (max-width: 1000px) {
+  .teen-ws .tw-top {
+    gap: 8px;
+  }
+}
